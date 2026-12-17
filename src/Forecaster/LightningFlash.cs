@@ -1,9 +1,10 @@
+using BepInEx.Unity.IL2CPP;
 using System;
 using System.Reflection;
 using Comfort.Common;
 using EFT.Weather;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -32,7 +33,7 @@ namespace Forecaster
     /// </summary>
     internal static class LightningFlash
     {
-        private static readonly Color Tint = new Color(0.78f, 0.86f, 1f);
+        private static readonly Color Tint = new Color { r = 0.78f, g = 0.86f, b = 1f, a = 1f };
 
         /// <summary>
         /// Added at Flash 1, night, brightness 1: sun/moon light, ambient (linear), sky colour. Lowered from
@@ -42,7 +43,7 @@ namespace Forecaster
         private const float DirectPeak = 0.3f, AmbientPeak = 0.3f, SkyPeak = 0.45f;
 
         /// <summary>Straight down, the way the light points while it carries the flash.</summary>
-        private static readonly Quaternion Overhead = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        private static readonly Quaternion Overhead = Quaternion.LookRotation(UMath.Vector3Down, UMath.Vector3Forward);
 
         private static bool _hooked;
         private static int _frame = -1;
@@ -65,15 +66,15 @@ namespace Forecaster
             {
                 if (_traceSix == null)
                 {
-                    _traceSix = BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.matsix.tracesix", out var info);
-                    if (_traceSix.Value && info.Instance != null)
+                    _traceSix = BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue("com.matsix.tracesix", out var info);
+                    if (_traceSix.Value && info.Instance is BepInEx.Unity.IL2CPP.BasePlugin traceSix)
                     {
-                        info.Instance.Config.TryGetEntry(new BepInEx.Configuration.ConfigDefinition("1. General", "Enabled"), out _traceSixEnabled);
+                        traceSix.Config.TryGetEntry(new BepInEx.Configuration.ConfigDefinition("1. General", "Enabled"), out _traceSixEnabled);
                     }
 
                     if (_traceSix.Value)
                     {
-                        ForecasterPlugin.Log.LogInfo("Lightning: TraceSix found" + (_traceSixEnabled != null ? ", following its Enabled toggle." : ", but not its Enabled setting (taken as on)."));
+                        ForecasterPlugin.Logger.LogInfo("Lightning: TraceSix found" + (_traceSixEnabled != null ? ", following its Enabled toggle." : ", but not its Enabled setting (taken as on)."));
                     }
                 }
 
@@ -108,8 +109,8 @@ namespace Forecaster
         /// </summary>
         public static void Aim(float metres)
         {
-            var height = Mathf.Atan2(2000f, Mathf.Max(metres, 1f)) * Mathf.Rad2Deg;
-            var pitch = Mathf.Clamp(height + UnityEngine.Random.Range(-5f, 5f), 22f, 80f);
+            var height = UMath.Atan2(2000f, UMath.Max(metres, 1f)) * Mathf.Rad2Deg;
+            var pitch = UMath.Clamp(height + UnityEngine.Random.Range(-5f, 5f), 22f, 80f);
             _aim = Quaternion.Euler(pitch, UnityEngine.Random.Range(0f, 360f), 0f);
         }
 
@@ -139,11 +140,16 @@ namespace Forecaster
             if (!_own.enabled) _own.enabled = true;
         }
 
+        private static Camera.CameraCallback _preCull;
+
         public static void Hook()
         {
             if (_hooked) return;
             _hooked = true;
-            Camera.onPreCull += OnPreCull;
+            // IL2CPP: Camera.onPreCull is an Il2CppSystem delegate; combined and removed by hand, with
+            // the exact delegate kept so it can be taken off again.
+            _preCull ??= (Camera.CameraCallback)(System.Action<Camera>)OnPreCull;
+            Camera.onPreCull = Il2CppSystem.Delegate.Combine(Camera.onPreCull, _preCull)?.Cast<Camera.CameraCallback>();
             CloudSixFlashPatch.TryEnable();
             FogSixSunPatch.TryEnable();
             ReturnOfThunderstormsCompat.TryEnable();
@@ -153,7 +159,7 @@ namespace Forecaster
         {
             if (!_hooked) return;
             _hooked = false;
-            Camera.onPreCull -= OnPreCull;
+            Camera.onPreCull = Il2CppSystem.Delegate.Remove(Camera.onPreCull, _preCull)?.Cast<Camera.CameraCallback>();
             Release();
             if (_own != null) UnityEngine.Object.Destroy(_own.gameObject);
             _own = null;
@@ -165,7 +171,7 @@ namespace Forecaster
             if (flash <= 0f) return 0f;
             var sky = MonoBehaviourSingleton<TOD_Sky>.Instance;
             var day = sky != null ? sky.LerpValue : 0f;
-            return flash * Mathf.Lerp(1f, 0.25f, day) * ForecasterPlugin.LightningBrightness.Value;
+            return flash * UMath.Lerp(1f, 0.25f, day) * ForecasterPlugin.LightningBrightness.Value;
         }
 
         /// <summary>
@@ -183,7 +189,7 @@ namespace Forecaster
             // the windows and doorways, lighting the room the way lightning does; faded there too, deep in a
             // building no flash showed at all (Joel, 2026-10-30).
             if (!inside || !Underground()) return 1f;
-            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.6f, open));
+            return UMath.SmoothStep(0f, 1f, UMath.InverseLerp(0.15f, 0.6f, open));
         }
 
         /// <summary>
@@ -217,7 +223,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Lightning flash failed, turning it off for this raid: " + ex.Message);
+                ForecasterPlugin.Logger.LogError("Lightning flash failed, turning it off for this raid: " + ex.Message);
                 Unhook();
             }
         }
@@ -230,9 +236,9 @@ namespace Forecaster
 
             // The game's latest intensity: anything other than what we wrote is the game's new value.
             var turn = light.transform;
-            if (!_holding || light != _light || !Mathf.Approximately(light.intensity, _written)) _base = light.intensity;
+            if (!_holding || light != _light || !UMath.Approximately(light.intensity, _written)) _base = light.intensity;
             if (!_holding || light != _light || Quaternion.Angle(turn.rotation, _writtenRotation) > 0.01f) _baseRotation = turn.rotation;
-            if (!_holding || light != _light || light.color != _writtenColor) _baseColor = light.color;
+            if (!_holding || light != _light || UMath.Neq(light.color, _writtenColor)) _baseColor = light.color;
             _light = light;
 
             var tracing = TraceSixLighting;
@@ -256,7 +262,7 @@ namespace Forecaster
                 var add = lit * DirectPeak;
                 var share = add / (_base + add + 0.001f);
                 light.intensity = _base + add;
-                light.color = Color.Lerp(_baseColor, Tint, share);
+                light.color = UMath.Lerp(_baseColor, Tint, share);
                 turn.rotation = Quaternion.Slerp(_baseRotation, Overhead, share);
                 _written = light.intensity;
                 _writtenColor = light.color;
@@ -264,20 +270,20 @@ namespace Forecaster
                 _holding = true;
             }
 
-            var todc = WeatherController.Instance != null ? WeatherController.Instance.TimeOfDayController : null;
+            var todc = WeatherHost.TimeOfDay;
             if (ambient > 0f && lit > 0.001f && todc != null && todc.AmbientLightScript != null)
             {
                 var sh = todc.SH;
-                sh.AddAmbientLight(Tint * (lit * ambient * 0.4f));
-                sh.AddDirectionalLight(Vector3.up, Tint, lit * ambient);
+                sh.AddAmbientLight(UMath.Mul(Tint, (lit * ambient * 0.4f)));
+                sh.AddDirectionalLight(UMath.Vector3Up, Tint, lit * ambient);
                 todc.AmbientLightScript.SetSH(sh);
             }
 
             var ids = sky.Resources;
             if (ids != null)
             {
-                Shader.SetGlobalColor(ids.ID_MoonSkyColor, sky.MoonSkyColor + Tint * (f * SkyPeak));
-                Shader.SetGlobalColor(ids.ID_SunSkyColor, sky.SunSkyColor + Tint * (f * SkyPeak * 0.5f));
+                Shader.SetGlobalColor(ids.ID_MoonSkyColor, UMath.Add(sky.MoonSkyColor, UMath.Mul(Tint, (f * SkyPeak))));
+                Shader.SetGlobalColor(ids.ID_SunSkyColor, UMath.Add(sky.SunSkyColor, UMath.Mul(Tint, (f * SkyPeak * 0.5f))));
             }
         }
 
@@ -307,7 +313,7 @@ namespace Forecaster
 
         private static MethodBase Target()
         {
-            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.matsix.fogsix", out var info) || info.Instance == null) return null;
+            if (!BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue("com.matsix.fogsix", out var info) || info.Instance == null) return null;
             var type = info.Instance.GetType().Assembly.GetType("FogSix.Source.FogShadows");
             return type != null ? AccessTools.Method(type, "FindSun") : null;
         }
@@ -319,16 +325,16 @@ namespace Forecaster
             _tried = true;
             if (Target() == null)
             {
-                if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.matsix.fogsix"))
+                if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("com.matsix.fogsix"))
                 {
-                    ForecasterPlugin.Log.LogWarning("FogSix found but not its sun search; a flash early in a raid could darken its fog shadows.");
+                    ForecasterPlugin.Logger.LogWarning("FogSix found but not its sun search; a flash early in a raid could darken its fog shadows.");
                 }
 
                 return;
             }
 
             ForecasterPlugin.Enable(new FogSixSunPatch());
-            ForecasterPlugin.Log.LogInfo("Lightning stays out of FogSix's sun search.");
+            ForecasterPlugin.Logger.LogInfo("Lightning stays out of FogSix's sun search.");
         }
 
         protected override MethodBase GetTargetMethod() => Target();
@@ -358,11 +364,11 @@ namespace Forecaster
     {
         private static bool _tried;
         private static readonly int AmbientColor = Shader.PropertyToID("_AmbientColor");
-        private static readonly Color Tint = new Color(0.78f, 0.86f, 1f);
+        private static readonly Color Tint = new Color { r = 0.78f, g = 0.86f, b = 1f, a = 1f };
 
         private static MethodBase Target()
         {
-            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.matsix.cloudsix", out var info) || info.Instance == null) return null;
+            if (!BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue("com.matsix.cloudsix", out var info) || info.Instance == null) return null;
             var type = info.Instance.GetType().Assembly.GetType("CloudSix.Source.CustomCloudController");
             return type != null ? AccessTools.Method(type, "UpdateMaterial", new[] { typeof(Material), typeof(float) }) : null;
         }
@@ -374,16 +380,16 @@ namespace Forecaster
             _tried = true;
             if (Target() == null)
             {
-                if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.matsix.cloudsix"))
+                if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("com.matsix.cloudsix"))
                 {
-                    ForecasterPlugin.Log.LogWarning("CloudSix found but not its cloud material update; its clouds won't flash.");
+                    ForecasterPlugin.Logger.LogWarning("CloudSix found but not its cloud material update; its clouds won't flash.");
                 }
 
                 return;
             }
 
             ForecasterPlugin.Enable(new CloudSixFlashPatch());
-            ForecasterPlugin.Log.LogInfo("Lightning lights CloudSix's clouds.");
+            ForecasterPlugin.Logger.LogInfo("Lightning lights CloudSix's clouds.");
         }
 
         protected override MethodBase GetTargetMethod() => Target();
@@ -396,7 +402,7 @@ namespace Forecaster
             f = LightningFlash.Visible(f);
             // Lightning lights the cloud deck from within, evenly: its ambient colour, not its moon light,
             // which comes from the moon's side and showed where the "source" was.
-            cloudMaterial.SetColor(AmbientColor, cloudMaterial.GetColor(AmbientColor) + Tint * (f * 1.3f));
+            cloudMaterial.SetColor(AmbientColor, UMath.Add(cloudMaterial.GetColor(AmbientColor), UMath.Mul(Tint, (f * 1.3f))));
         }
     }
 }

@@ -30,7 +30,7 @@ namespace Forecaster
         private const float Gap = 4f;
 
         /// <summary>The time bar's colour as drawn (13, 15, 15), so the two read as one set.</summary>
-        private static readonly Color Fill = new Color(0.051f, 0.059f, 0.059f, 0.97f);
+        private static readonly Color Fill = new Color { r = 0.051f, g = 0.059f, b = 0.059f, a = 0.97f };
 
         private GameObject _root;
         private TextMeshProUGUI _heading;
@@ -42,28 +42,28 @@ namespace Forecaster
         {
             var clock = panel._currentPhaseTime;
             var bar = FindBar(panel);
-            var host = bar != null && !Clips(bar.transform) ? bar.rectTransform : (RectTransform)panel.transform;
+            var host = bar != null && !Clips(bar.transform) ? bar.rectTransform : panel.transform.Cast<RectTransform>();
             var label = FindLabel(panel);
             var inset = Inset(host, label);
             var small = label != null ? label : clock;
             var smallSize = label != null ? label.fontSize : clock.fontSize * 0.32f;
 
             var s = clock.fontSize * TextScale;
-            var pad = Mathf.RoundToInt(inset);
+            var pad = UMath.RoundToInt(inset);
 
             var view = new ForecastView();
-            var root = new GameObject(RootName, typeof(RectTransform));
+            var root = Il2CppCompat.NewRect(RootName);
             root.transform.SetParent(host, false);
             view._root = root;
 
             // Ignore any layout the bar sits in; sit on top of it, exactly as wide, growing upward.
             root.AddComponent<LayoutElement>().ignoreLayout = true;
-            var rt = (RectTransform)root.transform;
-            rt.anchorMin = new Vector2(0f, 1f);
-            rt.anchorMax = new Vector2(1f, 1f);
-            rt.pivot = new Vector2(0.5f, 0f);
-            rt.anchoredPosition = new Vector2(0f, Gap);
-            rt.sizeDelta = Vector2.zero;
+            var rt = root.transform.Cast<RectTransform>();
+            rt.anchorMin = new Vector2 { x = 0f, y = 1f };
+            rt.anchorMax = new Vector2 { x = 1f, y = 1f };
+            rt.pivot = new Vector2 { x = 0.5f, y = 0f };
+            rt.anchoredPosition = new Vector2 { x = 0f, y = Gap };
+            rt.sizeDelta = UMath.Vector2Zero;
 
             var fill = root.AddComponent<Image>();
             fill.raycastTarget = false;
@@ -71,7 +71,7 @@ namespace Forecaster
             if (bar != null && bar.sprite != null)
             {
                 // The bar's own image is its faint diagonal stripes; over the fill it matches the bar.
-                var texture = Decoration(root.transform, "Texture", Vector2.zero, Vector2.one, Vector2.zero);
+                var texture = Decoration(root.transform, "Texture", UMath.Vector2Zero, UMath.Vector2One, UMath.Vector2Zero);
                 texture.sprite = bar.sprite;
                 texture.type = bar.type;
                 texture.material = bar.material;
@@ -81,7 +81,7 @@ namespace Forecaster
             }
 
             var column = root.AddComponent<VerticalLayoutGroup>();
-            column.padding = new RectOffset(pad, pad, Mathf.RoundToInt(pad * 0.85f), Mathf.RoundToInt(pad * 0.85f));
+            column.padding = new RectOffset(pad, pad, UMath.RoundToInt(pad * 0.85f), UMath.RoundToInt(pad * 0.85f));
             column.spacing = s * 0.35f;
             column.childAlignment = TextAnchor.UpperLeft;
             column.childControlWidth = true;
@@ -117,11 +117,11 @@ namespace Forecaster
             slotLayout.spacing = s * 0.3f;
             slotLayout.childAlignment = TextAnchor.MiddleLeft;
             right.AddComponent<Canvas>();
-            view._keySlot = (RectTransform)right.transform;
+            view._keySlot = right.transform.Cast<RectTransform>();
 
             if (ForecasterPlugin.VerboseLog.Value)
             {
-                ForecasterPlugin.Log.LogInfo($"Forecast box on '{host.name}' ({(bar != null ? "bar found" : "no bar found")}), " +
+                ForecasterPlugin.Logger.LogInfo($"Forecast box on '{host.name}' ({(bar != null ? "bar found" : "no bar found")}), " +
                                              $"label '{(label != null ? label.name : "none")}', inset {inset:0}, text {s:0.#}.");
             }
 
@@ -166,7 +166,7 @@ namespace Forecaster
 
         private static GameObject Row(Transform parent, string name, float spacing, float height)
         {
-            var row = new GameObject(name, typeof(RectTransform));
+            var row = Il2CppCompat.NewRect(name);
             row.transform.SetParent(parent, false);
             var layout = row.AddComponent<HorizontalLayoutGroup>();
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -182,7 +182,7 @@ namespace Forecaster
 
         private static GameObject Stack(Transform parent, string name)
         {
-            var stack = new GameObject(name, typeof(RectTransform));
+            var stack = Il2CppCompat.NewRect(name);
             stack.transform.SetParent(parent, false);
             var layout = stack.AddComponent<VerticalLayoutGroup>();
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -208,7 +208,7 @@ namespace Forecaster
 
         private static Image Icon(Transform parent, float size, Image source)
         {
-            var go = new GameObject("Icon", typeof(RectTransform));
+            var go = Il2CppCompat.NewRect("Icon");
             go.transform.SetParent(parent, false);
             var icon = go.AddComponent<Image>();
             icon.preserveAspect = true;
@@ -226,7 +226,7 @@ namespace Forecaster
         /// </summary>
         private static TextMeshProUGUI Text(Transform parent, string name, TextMeshProUGUI style, float size, bool bold, float height)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = Il2CppCompat.NewRect(name);
             go.transform.SetParent(parent, false);
             var text = go.AddComponent<TextMeshProUGUI>();
             text.font = style.font;
@@ -251,14 +251,14 @@ namespace Forecaster
         /// <summary>A plain image placed by anchors and left out of any layout.</summary>
         private static Image Decoration(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 size)
         {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = Il2CppCompat.NewRect(name);
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().ignoreLayout = true;
-            var rt = (RectTransform)go.transform;
+            var rt = go.transform.Cast<RectTransform>();
             rt.anchorMin = anchorMin;
             rt.anchorMax = anchorMax;
-            rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = Vector2.zero;
+            rt.pivot = new Vector2 { x = 0.5f, y = 1f };
+            rt.anchoredPosition = UMath.Vector2Zero;
             rt.sizeDelta = size;
             var image = go.AddComponent<Image>();
             image.raycastTarget = false;
@@ -283,7 +283,7 @@ namespace Forecaster
                 }
             }
 
-            return best != null && bestArea >= Area((RectTransform)panel.transform) * 0.5f ? best : null;
+            return best != null && bestArea >= Area(panel.transform.Cast<RectTransform>()) * 0.5f ? best : null;
         }
 
         /// <summary>
@@ -310,16 +310,16 @@ namespace Forecaster
         private static float Inset(RectTransform host, TextMeshProUGUI label)
         {
             if (label == null) return 12f;
-            var corners = new Vector3[4];
+            var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4); // IL2CPP array: filled in place
             label.rectTransform.GetWorldCorners(corners);
-            var x = host.InverseTransformPoint(corners[0]).x - host.rect.xMin;
+            var x = host.InverseTransformPoint(corners[0]).x - UMath.XMin(host.rect);
             return x >= 2f && x <= 80f ? x : 12f;
         }
 
         private static float Area(RectTransform rt)
         {
             var scale = rt.lossyScale;
-            return Mathf.Abs(rt.rect.width * scale.x * rt.rect.height * scale.y);
+            return UMath.Abs(UMath.Width(rt.rect) * scale.x * UMath.Height(rt.rect) * scale.y);
         }
 
         private static bool Clips(Transform t) => t.GetComponent<Mask>() != null || t.GetComponent<RectMask2D>() != null;
@@ -336,7 +336,7 @@ namespace Forecaster
         }
 
         /// <summary>The box, while it shows.</summary>
-        public RectTransform Rect => _root != null && _root.activeInHierarchy ? (RectTransform)_root.transform : null;
+        public RectTransform Rect => _root != null && _root.activeInHierarchy ? _root.transform.Cast<RectTransform>() : null;
 
         /// <summary>Where the radar's slider and key go, while the box shows.</summary>
         public RectTransform KeySlot => Rect != null ? _keySlot : null;

@@ -1,3 +1,4 @@
+using SPTushonka.Reflection.Il2Cpp;
 using System;
 using EFT.UI.Matchmaker;
 using TMPro;
@@ -23,11 +24,13 @@ namespace Forecaster
     /// </summary>
     internal sealed class RadarKey : MonoBehaviour
     {
+        public RadarKey(System.IntPtr pointer) : base(pointer) { }
+
         private const string Name = "ForecasterRadarKey";
         private const float Margin = 12f;
 
         /// <summary>The time bar's colour as drawn, as the forecast box uses.</summary>
-        private static readonly Color Fill = new Color(0.051f, 0.059f, 0.059f, 0.9f);
+        private static readonly Color Fill = new Color { r = 0.051f, g = 0.059f, b = 0.059f, a = 0.9f };
 
         private static Sprite _dot;
 
@@ -67,26 +70,26 @@ namespace Forecaster
                 var style = Style(screen);
                 if (style == null)
                 {
-                    ForecasterPlugin.Log.LogWarning("Radar key: no text on the location screen to take a style from.");
+                    ForecasterPlugin.Logger.LogWarning("Radar key: no text on the location screen to take a style from.");
                     return;
                 }
 
-                var size = Mathf.Clamp(style.fontSize, 11f, 22f);
-                var go = new GameObject(Name, typeof(RectTransform));
+                var size = UMath.Clamp(style.fontSize, 11f, 22f);
+                var go = Il2CppCompat.NewRect(Name);
                 go.transform.SetParent(radar, false);
                 go.AddComponent<LayoutElement>().ignoreLayout = true;
 
                 // The map's bottom-right corner, in from the edge.
-                var rt = (RectTransform)go.transform;
-                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0f);
-                rt.anchoredPosition = new Vector2(-Margin, Margin);
+                var rt = go.transform.Cast<RectTransform>();
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2 { x = 1f, y = 0f };
+                rt.anchoredPosition = new Vector2 { x = -Margin, y = Margin };
 
                 var fill = go.AddComponent<Image>();
                 fill.color = Fill;
                 fill.raycastTarget = false;
                 var row = go.AddComponent<HorizontalLayoutGroup>();
-                var pad = Mathf.RoundToInt(size * 0.6f);
-                row.padding = new RectOffset(pad, pad, Mathf.RoundToInt(pad * 0.6f), Mathf.RoundToInt(pad * 0.6f));
+                var pad = UMath.RoundToInt(size * 0.6f);
+                row.padding = new RectOffset(pad, pad, UMath.RoundToInt(pad * 0.6f), UMath.RoundToInt(pad * 0.6f));
                 row.spacing = size * 0.35f;
                 row.childAlignment = TextAnchor.MiddleLeft;
                 row.childControlWidth = row.childControlHeight = true;
@@ -96,7 +99,7 @@ namespace Forecaster
 
                 // The component sits on its own object that stays on the radar: the strip itself moves into
                 // the forecast box, which hides with it, and a hidden object gets no Update to move back out.
-                var driver = new GameObject("ForecasterRadarKeyDriver", typeof(RectTransform));
+                var driver = Il2CppCompat.NewRect("ForecasterRadarKeyDriver");
                 driver.transform.SetParent(radar, false);
                 driver.AddComponent<LayoutElement>().ignoreLayout = true;
                 var key = driver.AddComponent<RadarKey>();
@@ -109,7 +112,7 @@ namespace Forecaster
                 key._group.blocksRaycasts = false;
                 key._group.interactable = false;
                 key._fallingLabel = Label(go.transform, style, size, "RAIN");
-                for (var i = 0; i < key._fallingDots.Length; i++) key._fallingDots[i] = Dot(go.transform, size, Color.white);
+                for (var i = 0; i < key._fallingDots.Length; i++) key._fallingDots[i] = Dot(go.transform, size, UMath.ColorWhite);
 
                 Gap(go.transform, size);
                 Label(go.transform, style, size, "FOG");
@@ -121,14 +124,14 @@ namespace Forecaster
                 Dot(go.transform, size, Shade(RadarRenderer.CloudColour, 1));
 
                 key.Apply();
-                key._radarRect = (RectTransform)radar;
+                key._radarRect = radar.Cast<RectTransform>();
                 key._keyRect = rt;
                 key.AddPlayback(radar, style, size, pad, rt);
-                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo($"Radar key added, text '{style.name}' at {size:0.#}.");
+                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo($"Radar key added, text '{style.name}' at {size:0.#}.");
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not add the radar key: " + ex);
+                ForecasterPlugin.Logger.LogError("Could not add the radar key: " + ex);
             }
         }
 
@@ -136,25 +139,25 @@ namespace Forecaster
         private void AddPlayback(Transform radar, TextMeshProUGUI style, float size, int pad, RectTransform keyRect)
         {
             LayoutRebuilder.ForceRebuildLayoutImmediate(keyRect);
-            var width = keyRect.rect.width > size * 6f ? keyRect.rect.width : size * 12f;
-            var keyHeight = size * 1.3f + 2 * Mathf.RoundToInt(pad * 0.6f);
+            var width = UMath.Width(keyRect.rect) > size * 6f ? UMath.Width(keyRect.rect) : size * 12f;
+            var keyHeight = size * 1.3f + 2 * UMath.RoundToInt(pad * 0.6f);
 
-            var go = new GameObject("ForecasterRadarPlayback", typeof(RectTransform));
+            var go = Il2CppCompat.NewRect("ForecasterRadarPlayback");
             go.transform.SetParent(radar, false);
             go.AddComponent<LayoutElement>().ignoreLayout = true;
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0f);
+            var rt = go.transform.Cast<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2 { x = 1f, y = 0f };
             _readoutOffset = keyHeight + 4f;
             _readoutRect = rt;
-            rt.anchoredPosition = new Vector2(-Margin, Margin + _readoutOffset);
-            rt.sizeDelta = new Vector2(width, 0f);
+            rt.anchoredPosition = new Vector2 { x = -Margin, y = Margin + _readoutOffset };
+            rt.sizeDelta = new Vector2 { x = width, y = 0f };
             _readoutWidth = width;
             var fill = go.AddComponent<Image>();
             fill.color = Fill;
             fill.raycastTarget = false;
             _readoutBack = fill;
             var column = go.AddComponent<VerticalLayoutGroup>();
-            column.padding = new RectOffset(pad, pad, Mathf.RoundToInt(pad * 0.6f), Mathf.RoundToInt(pad * 0.8f));
+            column.padding = new RectOffset(pad, pad, UMath.RoundToInt(pad * 0.6f), UMath.RoundToInt(pad * 0.8f));
             column.spacing = size * 0.3f;
             column.childControlWidth = column.childControlHeight = true;
             column.childForceExpandWidth = true;
@@ -170,22 +173,22 @@ namespace Forecaster
 
             _readoutText = Label(go.transform, style, size, "RAID +0 MIN");
 
-            var bar = new GameObject("Bar", typeof(RectTransform));
+            var bar = Il2CppCompat.NewRect("Bar");
             bar.transform.SetParent(go.transform, false);
             var track = bar.AddComponent<Image>();
-            track.color = new Color(style.color.r, style.color.g, style.color.b, 0.18f);
+            track.color = new Color { r = style.color.r, g = style.color.g, b = style.color.b, a = 0.18f };
             track.raycastTarget = false;
             var barLayout = bar.AddComponent<LayoutElement>();
             barLayout.minHeight = barLayout.preferredHeight = 3f;
-            var done = new GameObject("Done", typeof(RectTransform));
+            var done = Il2CppCompat.NewRect("Done");
             done.transform.SetParent(bar.transform, false);
             var doneImage = done.AddComponent<Image>();
             doneImage.color = style.color;
             doneImage.raycastTarget = false;
-            _readoutFill = (RectTransform)done.transform;
-            _readoutFill.anchorMin = Vector2.zero;
-            _readoutFill.anchorMax = new Vector2(0f, 1f);
-            _readoutFill.offsetMin = _readoutFill.offsetMax = Vector2.zero;
+            _readoutFill = done.transform.Cast<RectTransform>();
+            _readoutFill.anchorMin = UMath.Vector2Zero;
+            _readoutFill.anchorMax = new Vector2 { x = 0f, y = 1f };
+            _readoutFill.offsetMin = _readoutFill.offsetMax = UMath.Vector2Zero;
         }
 
         private void Update()
@@ -208,14 +211,14 @@ namespace Forecaster
             _readout.alpha = shown ? 1f : 0f;
             if (shown)
             {
-                var minute = progress.HasValue ? Mathf.FloorToInt(progress.Value * RadarLayer.RaidMinutes) : -2;
+                var minute = progress.HasValue ? UMath.FloorToInt(progress.Value * RadarLayer.RaidMinutes) : -2;
                 if (minute != _lastMinute)
                 {
                     _lastMinute = minute;
                     _readoutText.text = minute < 0 ? "RAID START" : "RAID +" + minute + " MIN";
                 }
 
-                _readoutFill.anchorMax = new Vector2(progress ?? 0f, 1f);
+                _readoutFill.anchorMax = new Vector2 { x = progress ?? 0f, y = 1f };
             }
         }
 
@@ -246,32 +249,32 @@ namespace Forecaster
         {
             _dock = slot;
             var docked = slot != null;
-            var parent = docked ? (Transform)slot : _radarRect;
+            var parent = docked ? slot.Cast<Transform>() : _radarRect;
             _readoutRect.SetParent(parent, false);
             _keyRect.SetParent(parent, false);
             foreach (var rt in new[] { _readoutRect, _keyRect })
             {
                 rt.GetComponent<LayoutElement>().ignoreLayout = !docked;
-                rt.localScale = Vector3.one;
+                rt.localScale = UMath.Vector3One;
                 if (!docked)
                 {
-                    rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0f);
+                    rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2 { x = 1f, y = 0f };
                 }
             }
 
             _keyFitter.enabled = _readoutFitter.enabled = !docked;
-            _keyFill.color = _readoutBack.color = docked ? Color.clear : Fill;
+            _keyFill.color = _readoutBack.color = docked ? UMath.ColorClear : Fill;
             _keyRow.padding = docked ? NoPadding : _keyPadding;
             _readoutColumn.padding = docked ? NoPadding : _readoutPadding;
             if (!docked)
             {
-                _keyRect.anchoredPosition = new Vector2(-Margin, Margin);
-                _readoutRect.anchoredPosition = new Vector2(-Margin, Margin + _readoutOffset);
-                _readoutRect.sizeDelta = new Vector2(_readoutWidth, 0f);
+                _keyRect.anchoredPosition = new Vector2 { x = -Margin, y = Margin };
+                _readoutRect.anchoredPosition = new Vector2 { x = -Margin, y = Margin + _readoutOffset };
+                _readoutRect.sizeDelta = new Vector2 { x = _readoutWidth, y = 0f };
             }
 
             _lastMinute = -1;
-            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo(docked ? "Radar key: in the forecast box." : "Radar key: on the map corner.");
+            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo(docked ? "Radar key: in the forecast box." : "Radar key: on the map corner.");
         }
 
         /// <summary>Rain or snow, as the radar draws it now.</summary>
@@ -304,7 +307,7 @@ namespace Forecaster
 
         private static TextMeshProUGUI Label(Transform parent, TextMeshProUGUI style, float size, string text)
         {
-            var go = new GameObject("Label", typeof(RectTransform));
+            var go = Il2CppCompat.NewRect("Label");
             go.transform.SetParent(parent, false);
             var label = go.AddComponent<TextMeshProUGUI>();
             label.font = style.font;
@@ -322,20 +325,20 @@ namespace Forecaster
 
         private static Image Dot(Transform parent, float size, Color colour)
         {
-            var go = new GameObject("Dot", typeof(RectTransform));
+            var go = Il2CppCompat.NewRect("Dot");
             go.transform.SetParent(parent, false);
             var dot = go.AddComponent<Image>();
             dot.sprite = DotSprite();
             dot.color = colour;
             dot.raycastTarget = false;
             var layout = go.AddComponent<LayoutElement>();
-            layout.minWidth = layout.preferredWidth = layout.minHeight = layout.preferredHeight = Mathf.Round(size * 0.8f);
+            layout.minWidth = layout.preferredWidth = layout.minHeight = layout.preferredHeight = UMath.Round(size * 0.8f);
             return dot;
         }
 
         private static void Gap(Transform parent, float size)
         {
-            var go = new GameObject("Gap", typeof(RectTransform));
+            var go = Il2CppCompat.NewRect("Gap");
             go.transform.SetParent(parent, false);
             go.AddComponent<LayoutElement>().minWidth = size * 0.9f;
         }
@@ -347,11 +350,7 @@ namespace Forecaster
         private static Color Shade(double[] rgb, double strength)
         {
             var s = (float)strength;
-            return new Color(
-                Mathf.Lerp(Fill.r, (float)rgb[0] / 255f, s),
-                Mathf.Lerp(Fill.g, (float)rgb[1] / 255f, s),
-                Mathf.Lerp(Fill.b, (float)rgb[2] / 255f, s),
-                1f);
+            return new Color { r = UMath.Lerp(Fill.r, (float)rgb[0] / 255f, s), g = UMath.Lerp(Fill.g, (float)rgb[1] / 255f, s), b = UMath.Lerp(Fill.b, (float)rgb[2] / 255f, s), a = 1f };
         }
 
         /// <summary>
@@ -363,21 +362,21 @@ namespace Forecaster
         {
             if (_dot != null) return _dot;
             const int n = 128;
-            var texture = new Texture2D(n, n, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, anisoLevel = 0 };
+            var texture = (new Texture2D(n, n, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, anisoLevel = 0 }).KeepLoaded();
             var pixels = new Color32[n * n];
             for (var j = 0; j < n; j++)
             {
                 for (var i = 0; i < n; i++)
                 {
                     float dx = i + 0.5f - n / 2f, dy = j + 0.5f - n / 2f;
-                    var a = Mathf.Clamp01(n / 2f - 1f - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f);
-                    pixels[j * n + i] = new Color32(255, 255, 255, (byte)(a * 255));
+                    var a = UMath.Clamp01(n / 2f - 1f - UMath.Sqrt(dx * dx + dy * dy) + 0.5f);
+                    pixels[j * n + i] = new Color32 { r = 255, g = 255, b = 255, a = (byte)(a * 255) };
                 }
             }
 
             texture.SetPixels32(pixels);
             texture.Apply(true, true);
-            _dot = Sprite.Create(texture, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+            _dot = (Sprite.Create(texture, new Rect(0, 0, n, n), new Vector2 { x = 0.5f, y = 0.5f }, 100f)).KeepLoaded();
             return _dot;
         }
     }

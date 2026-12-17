@@ -1,8 +1,8 @@
 using System;
 using Comfort.Common;
 using EFT;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using System.Text.Json;
+using SPTushonka.Common.Http;
 using UnityEngine;
 
 namespace Forecaster
@@ -89,6 +89,10 @@ namespace Forecaster
             return _ready;
         }
 
+        /// <summary>A numeric property, or null when it is missing or not a number.</summary>
+        private static double? Number(JsonElement json, string name) =>
+            json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+
         private static void Fetch()
         {
             try
@@ -96,16 +100,19 @@ namespace Forecaster
                 var body = RequestHandler.PostJson("/forecaster/field", "{}");
                 if (string.IsNullOrEmpty(body)) throw new Exception("empty response");
 
-                var json = JObject.Parse(body);
-                Acceleration = json.Value<double?>("acceleration") ?? 7;
+                // SPT 5: System.Text.Json. The game's Newtonsoft is an IL2CPP copy whose generic
+                // JToken.Value<T> cannot be called from a plugin (its interop type initializer throws).
+                using var doc = JsonDocument.Parse(body);
+                var json = doc.RootElement;
+                Acceleration = Number(json, "acceleration") ?? 7;
                 if (!SeasonHeld)
                 {
-                    Season = json.Value<int?>("season") ?? 0;
+                    Season = (int?)Number(json, "season") ?? 0;
                     Field.Season = Season;
                 }
 
-                Field.Seed = json.Value<int>("seed");
-                CheckServerVersion(json.Value<string>("version"));
+                Field.Seed = (int)(Number(json, "seed") ?? throw new Exception("no seed in the reply"));
+                CheckServerVersion(json.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.String ? version.GetString() : null);
                 _ready = true;
                 _fetchedAt = Time.realtimeSinceStartup;
                 _warned = false;
@@ -116,7 +123,7 @@ namespace Forecaster
                 if (!_warned)
                 {
                     _warned = true;
-                    ForecasterPlugin.Log.LogWarning($"Could not get the weather seed from the server ({ex.Message}). Is the Forecaster " + ForecasterPlugin.PluginVersion + " server mod installed?");
+                    ForecasterPlugin.Logger.LogWarning($"Could not get the weather seed from the server ({ex.Message}). Is the Forecaster " + ForecasterPlugin.PluginVersion + " server mod installed?");
                 }
             }
         }
@@ -145,7 +152,7 @@ namespace Forecaster
             if (_versionChecked) return;
             _versionChecked = true;
             if (server == null || server == ForecasterPlugin.PluginVersion) return;
-            ForecasterPlugin.Log.LogWarning($"The Forecaster server mod is {server}, this client plugin is {ForecasterPlugin.PluginVersion}. Install both from the same release.");
+            ForecasterPlugin.Logger.LogWarning($"The Forecaster server mod is {server}, this client plugin is {ForecasterPlugin.PluginVersion}. Install both from the same release.");
         }
 
         public static bool IsNight(double tarkovSeconds)

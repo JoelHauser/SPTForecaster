@@ -269,11 +269,7 @@ namespace Forecaster
                     }
 
                     var sum = ra + fa + ca;
-                    pixels[row + i] = new Color32(
-                        (byte)((lut[li] * ra + fr * fa + CloudColour[0] * ca) / sum),
-                        (byte)((lut[li + 1] * ra + fg * fa + CloudColour[1] * ca) / sum),
-                        (byte)((lut[li + 2] * ra + fb * fa + CloudColour[2] * ca) / sum),
-                        (byte)(Math.Min(1f, a) * 255));
+                    pixels[row + i] = new Color32 { r = (byte)((lut[li] * ra + fr * fa + CloudColour[0] * ca) / sum), g = (byte)((lut[li + 1] * ra + fg * fa + CloudColour[1] * ca) / sum), b = (byte)((lut[li + 2] * ra + fb * fa + CloudColour[2] * ca) / sum), a = (byte)(Math.Min(1f, a) * 255) };
                 }
             }
 

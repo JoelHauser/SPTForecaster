@@ -1,3 +1,4 @@
+using BepInEx.Unity.IL2CPP;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +9,7 @@ using EFT.UI.Matchmaker;
 using EFT.Weather;
 using HarmonyLib;
 using JsonType;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Forecaster
@@ -30,9 +31,23 @@ namespace Forecaster
                 // Whatever time the radar was given on the last visit is stale now (a raid or a relaunch
                 // ago); the panel gives it a fresh one below if a map is selected, and if none is, the radar
                 // falls back to the remembered slot at the current time.
+                ConfirmButtons.Watch(__instance);
+
                 RadarLayer.TargetTime = null;
                 RadarLayer.Attach(__instance._locationButtonsContainer, __instance._locationPathsContainer);
                 RadarKey.Attach(__instance._locationButtonsContainer?.parent?.Find("ForecasterRadar"), __instance);
+
+                // SPT 5 / EFT 1.3.5: OnLocationSelected is inlined into ShowInternal, so the map the screen
+                // opens on never reaches LocationSelectedPatch (clicks on other maps still do). Put the
+                // remembered slot back for it here, before the panel is read below.
+                try
+                {
+                    SlotMemory.Enforce(__instance, __instance.SelectedLocation);
+                }
+                catch (Exception ex)
+                {
+                    ForecasterPlugin.Logger.LogError("Could not keep the time slot: " + ex.Message);
+                }
 
                 // The game selects the last map before it shows the screen, so the forecast was first set up
                 // while the screen was hidden: the toggles read as inactive (always the left slot) and the bar's
@@ -41,7 +56,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Location screen setup failed: " + ex);
+                ForecasterPlugin.Logger.LogError("Location screen setup failed: " + ex);
             }
         }
     }
@@ -54,11 +69,17 @@ namespace Forecaster
     /// </summary>
     internal sealed class ConditionsPanelSetPatch : ModulePatch
     {
+        // SPT 5 / EFT 1.3.5: Set has two overloads (with and without the matchmaker); this is the
+        // three-parameter one, ConditionsPanelSetFullPatch the other. Attach is safe to run twice.
         protected override MethodBase GetTargetMethod() =>
-            AccessTools.Method(typeof(LocationConditionsPanel), nameof(LocationConditionsPanel.Set));
+            AccessTools.Method(typeof(LocationConditionsPanel), nameof(LocationConditionsPanel.Set),
+                new[] { typeof(IMatchmakerSession<RaidSettings>), typeof(RaidSettings), typeof(bool) });
 
         [PatchPostfix]
-        private static void Postfix(LocationConditionsPanel __instance, RaidSettings raidSettings, bool takeFromCurrent)
+        private static void Postfix(LocationConditionsPanel __instance, RaidSettings raidSettings, bool takeFromCurrent) =>
+            Attach(__instance, raidSettings, takeFromCurrent);
+
+        internal static void Attach(LocationConditionsPanel __instance, RaidSettings raidSettings, bool takeFromCurrent)
         {
             try
             {
@@ -67,7 +88,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not attach the forecast: " + ex);
+                ForecasterPlugin.Logger.LogError("Could not attach the forecast: " + ex);
             }
         }
     }
@@ -94,11 +115,8 @@ namespace Forecaster
     /// </summary>
     internal static class SlotMemory
     {
-        private static readonly AccessTools.FieldRef<MatchMakerSelectionLocationScreen, EDateTime> SelectedTime =
-            AccessTools.FieldRefAccess<MatchMakerSelectionLocationScreen, EDateTime>("_selectedDateTime");
-
-        private static readonly AccessTools.FieldRef<MatchMakerSelectionLocationScreen, RaidSettings> Settings =
-            AccessTools.FieldRefAccess<MatchMakerSelectionLocationScreen, RaidSettings>("_raidSettings");
+        // IL2CPP: the screen's fields are interop properties.
+        private static RaidSettings Settings(MatchMakerSelectionLocationScreen screen) => screen._raidSettings;
 
         private static EDateTime? _chosen;
 
@@ -120,7 +138,7 @@ namespace Forecaster
             var id = Settings(screen)?.SelectedLocation?.Id;
             if (!FreeChoice(id) || _chosen == time) return;
             _chosen = time;
-            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo($"Slot: {Name(time)} chosen on {id}.");
+            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo($"Slot: {Name(time)} chosen on {id}.");
         }
 
         /// <summary>Before an ordinary map is selected, put the remembered slot back where the game reads it.</summary>
@@ -131,10 +149,10 @@ namespace Forecaster
             if (settings == null || settings.SelectedDateTime == _chosen.Value) return;
             if (ForecasterPlugin.VerboseLog.Value)
             {
-                ForecasterPlugin.Log.LogInfo($"Slot: {location.Id} selected with the {Name(settings.SelectedDateTime)} slot; putting back the {Name(_chosen.Value)} one.");
+                ForecasterPlugin.Logger.LogInfo($"Slot: {location.Id} selected with the {Name(settings.SelectedDateTime)} slot; putting back the {Name(_chosen.Value)} one.");
             }
 
-            SelectedTime(screen) = _chosen.Value;
+            screen._selectedDateTime = _chosen.Value;
             settings.SelectedDateTime = _chosen.Value;
         }
 
@@ -149,7 +167,7 @@ namespace Forecaster
             if (settings == null || settings.SelectedDateTime == _chosen.Value) return;
             if (ForecasterPlugin.VerboseLog.Value)
             {
-                ForecasterPlugin.Log.LogInfo($"Slot: {location.Id} ended up on the {Name(settings.SelectedDateTime)} slot after selecting; switching to the {Name(_chosen.Value)} one.");
+                ForecasterPlugin.Logger.LogInfo($"Slot: {location.Id} ended up on the {Name(settings.SelectedDateTime)} slot after selecting; switching to the {Name(_chosen.Value)} one.");
             }
 
             var conditions = screen._conditions;
@@ -186,7 +204,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not keep the time slot: " + ex.Message);
+                ForecasterPlugin.Logger.LogError("Could not keep the time slot: " + ex.Message);
             }
         }
 
@@ -199,7 +217,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not keep the time slot: " + ex.Message);
+                ForecasterPlugin.Logger.LogError("Could not keep the time slot: " + ex.Message);
             }
         }
     }
@@ -219,7 +237,7 @@ namespace Forecaster
 
         public static void Record(MatchMakerSelectionLocationScreen screen)
         {
-            var settings = AccessTools.Field(typeof(MatchMakerSelectionLocationScreen), "_raidSettings")?.GetValue(screen) as RaidSettings;
+            var settings = screen._raidSettings;
             var location = settings?.SelectedLocation;
             if (location == null) return;
 
@@ -230,7 +248,7 @@ namespace Forecaster
 
             if (ForecasterPlugin.VerboseLog.Value && !Maps.NoForecast(_location))
             {
-                ForecasterPlugin.Log.LogInfo($"Confirmed {_location}, {Maps.Clock(_start)} slot: raid weather locked from here.");
+                ForecasterPlugin.Logger.LogInfo($"Confirmed {_location}, {Maps.Clock(_start)} slot: raid weather locked from here.");
             }
         }
 
@@ -260,24 +278,37 @@ namespace Forecaster
         }
     }
 
-    /// <summary>Next on the location screen (the accept button's listener).</summary>
-    internal sealed class NextButtonPatch : ModulePatch
+    /// <summary>
+    /// Next and Ready on the location screen. On 4.1 the patches sat on the buttons' compiler-named
+    /// listeners (CG_Awake, CG_Awake2); 1.3.5 names them differently, so a listener of our own is put on
+    /// each button the first time the screen shows, and records the confirmed slot the same way.
+    /// </summary>
+    internal static class ConfirmButtons
     {
-        protected override MethodBase GetTargetMethod() =>
-            AccessTools.Method(typeof(MatchMakerSelectionLocationScreen), "CG_Awake");
+        private static readonly HashSet<IntPtr> Watched = new HashSet<IntPtr>();
 
-        [PatchPrefix]
-        private static void Prefix(MatchMakerSelectionLocationScreen __instance) => WeatherLock.Record(__instance);
-    }
+        public static void Watch(MatchMakerSelectionLocationScreen screen)
+        {
+            if (screen == null || !Watched.Add(screen.Pointer)) return;
+            Add(screen, screen._acceptButton);
+            Add(screen, screen._readyButton);
+        }
 
-    /// <summary>Ready on the location screen, which skips the following screens.</summary>
-    internal sealed class ReadyButtonPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod() =>
-            AccessTools.Method(typeof(MatchMakerSelectionLocationScreen), "CG_Awake2");
-
-        [PatchPrefix]
-        private static void Prefix(MatchMakerSelectionLocationScreen __instance) => WeatherLock.Record(__instance);
+        private static void Add(MatchMakerSelectionLocationScreen screen, EFT.UI.DefaultUIButton button)
+        {
+            if (button?.OnClick == null) return;
+            button.OnClick.AddListener((UnityEngine.Events.UnityAction)(Action)(() =>
+            {
+                try
+                {
+                    WeatherLock.Record(screen);
+                }
+                catch (Exception ex)
+                {
+                    ForecasterPlugin.Logger.LogError("Could not lock the raid weather: " + ex.Message);
+                }
+            }));
+        }
     }
 
     /// <summary>
@@ -304,25 +335,38 @@ namespace Forecaster
         {
             try
             {
-                if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.matsix.cloudsix", out var info) && info.Instance != null
-                    && info.Instance.Config.TryGetEntry<float>("Weather", "Min Cloud Transition Time (sec)", out var entry))
+                if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue("com.matsix.cloudsix", out var info)
+                    && info.Instance is BepInEx.Unity.IL2CPP.BasePlugin cloudSix
+                    && cloudSix.Config.TryGetEntry<float>("Weather", "Min Cloud Transition Time (sec)", out var entry))
                 {
                     return Math.Max(MinBlendRealSeconds, entry.Value + 10);
                 }
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogWarning("Could not read CloudSix's cloud transition time: " + ex.Message);
+                ForecasterPlugin.Logger.LogWarning("Could not read CloudSix's cloud transition time: " + ex.Message);
             }
 
             return MinBlendRealSeconds;
         }
 
+        // SPT 5 (EFT 1.3.5): WeatherController became an interface with two implementations; this
+        // patch takes WeatherControllerMono, SetWeatherNodesRsPatch takes WeatherControllerRs.
         protected override MethodBase GetTargetMethod() =>
-            AccessTools.Method(typeof(WeatherController), nameof(WeatherController.SetWeatherNodes));
+            AccessTools.Method(typeof(WeatherControllerMono), nameof(WeatherControllerMono.SetWeatherNodes));
 
         [PatchPrefix]
-        private static void Prefix(ref WeatherNode[] nodes)
+        private static void Prefix(ref Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<WeatherNode> nodes) => Replace(ref nodes);
+
+        /// <summary>Swaps the game's nodes for the forecast's, when the forecast applies to this raid.</summary>
+        internal static void Replace(ref Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<WeatherNode> nodes)
+        {
+            WeatherNode[] forecast = null;
+            Apply(ref forecast);
+            if (forecast != null) nodes = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<WeatherNode>(forecast);
+        }
+
+        private static void Apply(ref WeatherNode[] nodes)
         {
             try
             {
@@ -337,7 +381,7 @@ namespace Forecaster
                 Schedule.HoldSeasonFor(world);
                 if (!Maps.Position(location, out var x, out var y))
                 {
-                    ForecasterPlugin.Log.LogWarning($"No map position for '{location}'; the raid keeps SPT's weather.");
+                    ForecasterPlugin.Logger.LogWarning($"No map position for '{location}'; the raid keeps SPT's weather.");
                     return;
                 }
 
@@ -375,7 +419,7 @@ namespace Forecaster
                 {
                     var first = blocks.Find(b => b.Start <= start && b.End > start);
                     var forecast = Forecast.Build(blocks, start, raidMinutes > 0 ? raidMinutes : 60);
-                    ForecasterPlugin.Log.LogInfo(
+                    ForecasterPlugin.Logger.LogInfo(
                         $"Raid weather for {location}: {built.Length} nodes from Tarkov {Maps.Clock(start)}, covering {(after - DayMargin) / 60 / Schedule.Acceleration:0} raid min (+ a Tarkov day either way) (server raid time {(raidMinutes > 0 ? raidMinutes + " min" : "unknown")}) ({(locked ? "locked at confirm" : "not locked, from now")}), raid clock {raidClock:HH:mm:ss}, changes blend over {blendReal:0} s. " +
                         (first != null ? $"Opening block clouds {first.Clouds:0.##} rain {first.Rain:0} @ {first.RainIntensity:0.##} fog {first.Fog:0.####} wind {first.WindSpeed:0}. " : "") +
                         $"Forecast for this start: {forecast.Summary}.");
@@ -383,7 +427,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not apply the forecast weather; the raid keeps SPT's: " + ex);
+                ForecasterPlugin.Logger.LogError("Could not apply the forecast weather; the raid keeps SPT's: " + ex);
             }
         }
 
@@ -446,5 +490,28 @@ namespace Forecaster
             last = ticks;
             list.Add(Forecast.ToNode(b, ticks));
         }
+    }
+
+    /// <summary>The same weather replacement on 1.3.5's other weather controller.</summary>
+    internal sealed class SetWeatherNodesRsPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(WeatherControllerRs), nameof(WeatherControllerRs.SetWeatherNodes));
+
+        [PatchPrefix]
+        private static void Prefix(ref Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<WeatherNode> nodes) =>
+            SetWeatherNodesPatch.Replace(ref nodes);
+    }
+
+    /// <summary>The four-parameter LocationConditionsPanel.Set (with the matchmaker), 1.3.5.</summary>
+    internal sealed class ConditionsPanelSetFullPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(LocationConditionsPanel), nameof(LocationConditionsPanel.Set),
+                new[] { typeof(MatchmakerPlayersController), typeof(IMatchmakerSession<RaidSettings>), typeof(RaidSettings), typeof(bool) });
+
+        [PatchPostfix]
+        private static void Postfix(LocationConditionsPanel __instance, RaidSettings raidSettings, bool takeFromCurrent) =>
+            ConditionsPanelSetPatch.Attach(__instance, raidSettings, takeFromCurrent);
     }
 }

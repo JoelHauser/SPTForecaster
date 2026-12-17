@@ -70,7 +70,7 @@ foreach ($clip in Get-ChildItem (Join-Path $root 'assets\thunder') -Filter *.wav
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$zip = Join-Path $dist "Forecaster-$version.zip"
+$zip = Join-Path $dist "Forecaster-$version-SPT5.0.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
 $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)

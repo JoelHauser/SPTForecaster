@@ -18,6 +18,8 @@ namespace Forecaster
     /// </summary>
     internal sealed class ForecastPanel : MonoBehaviour
     {
+        public ForecastPanel(System.IntPtr pointer) : base(pointer) { }
+
         private const float RefreshInterval = 1f;
         private static readonly List<ForecastPanel> Live = new List<ForecastPanel>();
 
@@ -188,12 +190,12 @@ namespace Forecaster
                 if (ForecasterPlugin.VerboseLog.Value && _lastLogged != key)
                 {
                     _lastLogged = key;
-                    ForecasterPlugin.Log.LogInfo($"Forecast {_location.Id} {Maps.Clock(start)} slot: {forecast.Summary}");
+                    ForecasterPlugin.Logger.LogInfo($"Forecast {_location.Id} {Maps.Clock(start)} slot: {forecast.Summary}");
                 }
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Forecast refresh failed: " + ex);
+                ForecasterPlugin.Logger.LogError("Forecast refresh failed: " + ex);
                 _nextRefresh = Time.unscaledTime + 10f;
             }
         }
@@ -217,7 +219,7 @@ namespace Forecaster
             if (_weatherCaption != null && _weatherCaption.activeSelf) _weatherCaption.SetActive(false);
             if (_panel._weatherIcon != null && _panel._weatherIcon.gameObject.activeSelf) _panel._weatherIcon.gameObject.SetActive(false);
 
-            _phaseContainer.offsetMax = new Vector2(0f, _phaseContainerOffsetMax.y);
+            _phaseContainer.offsetMax = new Vector2 { x = 0f, y = _phaseContainerOffsetMax.y };
             if (!_centred) SetSlotsVisible(false);
             _centreDue = true;
             if (!_renderHooked)
@@ -242,7 +244,7 @@ namespace Forecaster
             // While hidden, show the slots only once a measurement finds them already centred: on the first frame
             // the clock is still plain text (narrower than the game's <mspace> digits a frame later, ~6 px off),
             // so the first move is followed by a second; capped, so they always show.
-            if (!_centred && Mathf.Abs(shift) >= 0.01f && ++_hiddenFrames < 30) return;
+            if (!_centred && UMath.Abs(shift) >= 0.01f && ++_hiddenFrames < 30) return;
             _centreDue = false;
             if (!_centred)
             {
@@ -271,17 +273,17 @@ namespace Forecaster
             {
                 if (!_phaseToggles[i].gameObject.activeSelf) continue; // Icebreaker hides the right slot
                 if (!DrawnSpan(i == 0 ? _panel._amTimeToggle : _panel._pmTimeToggle, out var l, out var r)) return float.NaN;
-                left = Mathf.Min(left, l);
-                right = Mathf.Max(right, r);
+                left = UMath.Min(left, l);
+                right = UMath.Max(right, r);
             }
 
             if (left > right) return float.NaN;
-            var bar = (RectTransform)_panel.transform;
-            var middle = _phaseContainer.InverseTransformPoint(bar.TransformPoint(bar.rect.center)).x;
+            var bar = _panel.transform.Cast<RectTransform>();
+            var middle = _phaseContainer.InverseTransformPoint(bar.TransformPoint(UMath.ToVector3(UMath.Center(bar.rect)))).x;
             var shift = middle - (left + right) / 2f;
-            if (Mathf.Abs(shift) >= 0.01f)
+            if (UMath.Abs(shift) >= 0.01f)
             {
-                for (var i = 0; i < _phaseToggles.Length; i++) _phaseToggles[i].anchoredPosition += new Vector2(shift, 0f);
+                for (var i = 0; i < _phaseToggles.Length; i++) _phaseToggles[i].anchoredPosition = UMath.Add(_phaseToggles[i].anchoredPosition, new Vector2 { x = shift, y = 0f });
             }
 
             return shift;
@@ -311,9 +313,9 @@ namespace Forecaster
         {
             left = float.MaxValue;
             right = float.MinValue;
-            var corners = new Vector3[4];
+            var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4); // IL2CPP array: filled in place
 
-            var box = toggle.targetGraphic != null ? toggle.targetGraphic.rectTransform : (RectTransform)toggle.transform;
+            var box = toggle.targetGraphic != null ? toggle.targetGraphic.rectTransform : toggle.transform.Cast<RectTransform>();
             box.GetWorldCorners(corners);
             foreach (var c in corners) Extend(_phaseContainer.InverseTransformPoint(c).x, ref left, ref right);
 
@@ -322,10 +324,10 @@ namespace Forecaster
             {
                 clock.ForceMeshUpdate();
                 var b = clock.textBounds;
-                if (b.size.x <= 0f) return false; // not drawn yet; the next frame tries again
+                if (UMath.Size(b).x <= 0f) return false; // not drawn yet; the next frame tries again
                 var t = clock.transform;
-                Extend(_phaseContainer.InverseTransformPoint(t.TransformPoint(new Vector3(b.min.x, b.center.y, 0f))).x, ref left, ref right);
-                Extend(_phaseContainer.InverseTransformPoint(t.TransformPoint(new Vector3(b.max.x, b.center.y, 0f))).x, ref left, ref right);
+                Extend(_phaseContainer.InverseTransformPoint(t.TransformPoint(new Vector3 { x = UMath.Min(b).x, y = UMath.Center(b).y, z = 0f })).x, ref left, ref right);
+                Extend(_phaseContainer.InverseTransformPoint(t.TransformPoint(new Vector3 { x = UMath.Max(b).x, y = UMath.Center(b).y, z = 0f })).x, ref left, ref right);
             }
 
             return left <= right;
@@ -333,8 +335,8 @@ namespace Forecaster
 
         private static void Extend(float x, ref float left, ref float right)
         {
-            left = Mathf.Min(left, x);
-            right = Mathf.Max(right, x);
+            left = UMath.Min(left, x);
+            right = UMath.Max(right, x);
         }
 
         private void VanillaBar()
@@ -361,10 +363,10 @@ namespace Forecaster
             var am = _panel._amTimeToggle;
             var pm = _panel._pmTimeToggle;
             if (am == null || pm == null || am.transform.parent != pm.transform.parent) return false;
-            _phaseContainer = am.transform.parent as RectTransform;
+            _phaseContainer = am.transform.parent?.TryCast<RectTransform>();
             if (_phaseContainer == null) return false;
             _phaseContainerOffsetMax = _phaseContainer.offsetMax;
-            _phaseToggles = new[] { (RectTransform)am.transform, (RectTransform)pm.transform };
+            _phaseToggles = new[] { am.transform.Cast<RectTransform>(), pm.transform.Cast<RectTransform>() };
             _phaseTogglePositions = new[] { _phaseToggles[0].anchoredPosition, _phaseToggles[1].anchoredPosition };
 
             // "CURRENT WEATHER CONDITIONS:" is the icon's sibling "Weather Caption".

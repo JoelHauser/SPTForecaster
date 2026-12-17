@@ -1,3 +1,4 @@
+using SPTushonka.Reflection.Il2Cpp;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -34,6 +35,8 @@ namespace Forecaster
     /// </summary>
     internal sealed class Thunder : MonoBehaviour
     {
+        public Thunder(System.IntPtr pointer) : base(pointer) { }
+
         private const float SpeedOfSound = 343f;
 
         /// <summary>Strikes per real second with the storm overhead, and at the edge of hearing.</summary>
@@ -63,7 +66,7 @@ namespace Forecaster
         {
             if (_loading) return;
             _loading = true;
-            host.StartCoroutine(LoadAll(Path.Combine(pluginDir, "thunder")));
+            host.StartCoroutine(SPTushonka.Reflection.Il2Cpp.Il2CppTaskExtensions.ToIl2Cpp(LoadAll(Path.Combine(pluginDir, "thunder"))));
         }
 
         /// <summary>
@@ -75,14 +78,17 @@ namespace Forecaster
         {
             if (!Directory.Exists(dir))
             {
-                ForecasterPlugin.Log.LogWarning("No thunder sounds in " + dir + "; lightning will be silent.");
+                ForecasterPlugin.Logger.LogWarning("No thunder sounds in " + dir + "; lightning will be silent.");
                 yield break;
             }
 
             var files = Directory.GetFiles(dir, "*.wav");
-            if (files.Length == 0) ForecasterPlugin.Log.LogWarning("No thunder sounds (*.wav) in " + dir + "; lightning will be silent.");
+            if (files.Length == 0) ForecasterPlugin.Logger.LogWarning("No thunder sounds (*.wav) in " + dir + "; lightning will be silent.");
             var read = System.Threading.Tasks.Task.Run(() =>
             {
+                // IL2CPP: Unity calls (Mathf, Color32, Vector3...) from a thread the runtime doesn't know abort the
+                // whole game (0x80000003 in GameAssembly). Attach for the length of the work.
+                using var il2cppThread = SPTushonka.Reflection.Il2Cpp.MainThread.AttachToIl2Cpp();
                 var result = new List<Wav>();
                 foreach (var file in files)
                 {
@@ -92,7 +98,7 @@ namespace Forecaster
                     }
                     catch (Exception ex)
                     {
-                        ForecasterPlugin.Log.LogWarning("Could not read " + Path.GetFileName(file) + ": " + ex.Message);
+                        ForecasterPlugin.Logger.LogWarning("Could not read " + Path.GetFileName(file) + ": " + ex.Message);
                     }
                 }
 
@@ -102,7 +108,7 @@ namespace Forecaster
             while (!read.IsCompleted) yield return null;
             if (read.Exception != null)
             {
-                ForecasterPlugin.Log.LogError("Thunder sounds failed to load: " + read.Exception.GetBaseException());
+                ForecasterPlugin.Logger.LogError("Thunder sounds failed to load: " + read.Exception.GetBaseException());
                 yield break;
             }
 
@@ -131,7 +137,7 @@ namespace Forecaster
             foreach (var wav in Sounds)
             {
                 var frames = wav.Pcm.Length / wav.Channels;
-                var clip = AudioClip.Create(wav.Name, frames, wav.Channels, wav.Rate, false);
+                var clip = (AudioClip.Create(wav.Name, frames, wav.Channels, wav.Rate, false)).KeepLoaded();
                 var data = new float[wav.Pcm.Length];
                 for (var i = 0; i < data.Length; i++) data[i] = wav.Pcm[i] / 32768f;
                 clip.SetData(data, 0);
@@ -139,7 +145,7 @@ namespace Forecaster
                 (wav.Name.Contains("_near_") ? Near : Far).Add(clip);
             }
 
-            ForecasterPlugin.Log.LogInfo($"Thunder: {Near.Count} near and {Far.Count} far clips {why} ({seconds:0} s of sound).");
+            ForecasterPlugin.Logger.LogInfo($"Thunder: {Near.Count} near and {Far.Count} far clips {why} ({seconds:0} s of sound).");
         }
 
         /// <summary>The clips, made again first if the audio was reset or a clip has lost its sound.</summary>
@@ -239,7 +245,7 @@ namespace Forecaster
             // The component goes on every raid (it does nothing without a storm), so the debug strikes always work.
             if (ForecasterPlugin.Lightning.Value) AddSpans(blocks, start, raidTicks, x, y, raidMinutes);
 
-            var weather = WeatherController.Instance;
+            var weather = WeatherHost.Component;
             if (weather == null) return;
             if (weather.GetComponent<Thunder>() == null) weather.gameObject.AddComponent<Thunder>();
             // Only with the component on: its OnDestroy is what clears it.
@@ -247,7 +253,7 @@ namespace Forecaster
             LightningFlash.Hook();
             if (ForecasterPlugin.VerboseLog.Value)
             {
-                ForecasterPlugin.Log.LogInfo($"Thunder: storms within earshot in {Spans.Count} of this raid's weather blocks.");
+                ForecasterPlugin.Logger.LogInfo($"Thunder: storms within earshot in {Spans.Count} of this raid's weather blocks.");
             }
         }
 
@@ -283,10 +289,10 @@ namespace Forecaster
             if (_instance == null)
             {
                 // Maps without a forecast (Factory, Labs) or raids without our weather never got the component.
-                var weather = WeatherController.Instance;
+                var weather = WeatherHost.Component;
                 if (weather == null || Singleton<GameWorld>.Instance == null)
                 {
-                    ForecasterPlugin.Log.LogInfo("Debug lightning works in raid only.");
+                    ForecasterPlugin.Logger.LogInfo("Debug lightning works in raid only.");
                     return;
                 }
 
@@ -323,13 +329,13 @@ namespace Forecaster
                 if (distance == null) return;
 
                 // A strike in the next half second, at the rate for this distance.
-                var near = 1f - Mathf.Clamp01((float)(distance.Value / Field.ThunderReach));
-                var rate = Mathf.Lerp(RateFar, RateOverhead, near) * strength;
+                var near = 1f - UMath.Clamp01((float)(distance.Value / Field.ThunderReach));
+                var rate = UMath.Lerp(RateFar, RateOverhead, near) * strength;
                 if (Random.value < rate * 0.5f) Strike(distance.Value);
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Thunder failed, stopping it for this raid: " + ex.Message);
+                ForecasterPlugin.Logger.LogError("Thunder failed, stopping it for this raid: " + ex.Message);
                 Spans.Clear();
                 Flash = 0;
             }
@@ -393,7 +399,7 @@ namespace Forecaster
             var edge = (float)(units * Field.MetresPerUnit);
             var metres = units <= 0
                 ? 200f + 2800f * r * r
-                : Mathf.Clamp(edge * Random.Range(0.7f, 1f) - Mathf.Log(Mathf.Max(1e-4f, Random.value)) * 1200f, 300f, 14000f);
+                : UMath.Clamp(edge * Random.Range(0.7f, 1f) - UMath.Log(UMath.Max(1e-4f, Random.value)) * 1200f, 300f, 14000f);
 
             StrikeAt(metres, true, true);
         }
@@ -406,7 +412,7 @@ namespace Forecaster
             if (kind == DebugKind.None) return;
 
             float metres = ForecasterPlugin.StrikeDistance.Value;
-            ForecasterPlugin.Log.LogInfo($"Debug lightning: {kind} at {metres:0} m (thunder after {metres / SpeedOfSound:0.0} s).");
+            ForecasterPlugin.Logger.LogInfo($"Debug lightning: {kind} at {metres:0} m (thunder after {metres / SpeedOfSound:0.0} s).");
             StrikeAt(metres, kind != DebugKind.ThunderOnly, kind != DebugKind.FlashOnly);
         }
 
@@ -439,10 +445,10 @@ namespace Forecaster
                 if (now < p[0]) continue;
                 // Snaps on, falls off fast, a little afterglow.
                 var k = (now - p[0]) / p[1];
-                total += p[2] * (k <= 1f ? 1f - 0.5f * k : 0.5f * Mathf.Exp(-(now - p[0] - p[1]) * 18f));
+                total += p[2] * (k <= 1f ? 1f - 0.5f * k : 0.5f * UMath.Exp(-(now - p[0] - p[1]) * 18f));
             }
 
-            return Mathf.Min(total, 1.5f);
+            return UMath.Min(total, 1.5f);
         }
 
         private IEnumerator Rumble(float metres, float delay)
@@ -452,7 +458,7 @@ namespace Forecaster
             var pool = metres < 1500f && Near.Count > 0 ? Near : Far.Count > 0 ? Far : Near;
             if (pool.Count == 0)
             {
-                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo("Thunder: no clips loaded, nothing to play.");
+                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo("Thunder: no clips loaded, nothing to play.");
                 yield break;
             }
 
@@ -466,12 +472,12 @@ namespace Forecaster
             // (Joel, 2026-10-29). Now it falls about 4.5 dB per doubling past 300 m (a bit gentler than open
             // air, which would leave far storms inaudible over the rain): 2 km about -12 dB, 8 km about -21 dB.
             // 0.9: about 5.5 dB per doubling, nearly open air's 6: 1 km 0.34, 2 km 0.18, 4 km 0.10, 8 km 0.05.
-            var volume = Mathf.Pow(300f / Mathf.Max(metres, 300f), 0.9f) * ForecasterPlugin.ThunderVolume.Value;
+            var volume = UMath.Pow(300f / UMath.Max(metres, 300f), 0.9f) * ForecasterPlugin.ThunderVolume.Value;
             // Far thunder rolls slower and lower.
-            var pitch = Random.Range(0.94f, 1.05f) * Mathf.Lerp(1f, 0.9f, Mathf.Clamp01(metres / 8000f));
+            var pitch = Random.Range(0.94f, 1.05f) * UMath.Lerp(1f, 0.9f, UMath.Clamp01(metres / 8000f));
             // Air takes the top off distant thunder: a crack close by, about 8 kHz at 1 km, 4 kHz at 2 km,
             // a low rumble under 1 kHz by 5 km.
-            var cutoff = 600f + 17400f * Mathf.Exp(-metres / 1200f);
+            var cutoff = 600f + 17400f * UMath.Exp(-metres / 1200f);
 
             // Two copies, started together, only one of them heard at a time. The outdoor one goes through the
             // outdoor rain group, which the game turns down to nearly nothing a few steps inside (rain stops
@@ -484,7 +490,7 @@ namespace Forecaster
             // A sealed room underground (a bunker the game lets no outdoor sound into) hears nothing.
             if (inside && open <= 0.01f && LightningFlash.Underground())
             {
-                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo($"Thunder: '{clip.name}' at {metres:0} m skipped, sealed underground.");
+                if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo($"Thunder: '{clip.name}' at {metres:0} m skipped, sealed underground.");
                 yield break;
             }
 
@@ -498,7 +504,7 @@ namespace Forecaster
             if (ForecasterPlugin.VerboseLog.Value)
             {
                 // Everything that decides whether it is heard, for when it isn't (0.2.1 was silent in game).
-                ForecasterPlugin.Log.LogInfo($"Thunder: '{clip.name}' ({clip.length:0.0} s, {clip.loadState}) at {metres:0} m, volume {volume:0.00}, low-pass {cutoff:0} Hz{(outdoors.bypassEffects ? " (bypassed!)" : "")}, " +
+                ForecasterPlugin.Logger.LogInfo($"Thunder: '{clip.name}' ({clip.length:0.0} s, {clip.loadState}) at {metres:0} m, volume {volume:0.00}, low-pass {cutoff:0} Hz{(outdoors.bypassEffects ? " (bypassed!)" : "")}, " +
                     $"group '{(group != null ? group.name : "none")}', {(inside ? $"inside (openness {open:0.00}), indoor copy {indoors.volume:0.00}" : "outside")} via '{(_indoorGroup != null ? _indoorGroup.name : "none")}'" +
                     $", spatialize {outdoors.spatialize}, blend {outdoors.spatialBlend:0.#}, priority {outdoors.priority}, listener volume {AudioListener.volume:0.00}{(AudioListener.pause ? " (paused)" : "")}.");
             }
@@ -526,15 +532,15 @@ namespace Forecaster
         private static void Reverb(AudioReverbFilter reverb, float open)
         {
             reverb.reverbPreset = AudioReverbPreset.User;
-            reverb.dryLevel = Mathf.Lerp(-150f, 0f, open);         // mB (-500 deep inside drowned the thunder)
-            reverb.room = Mathf.Lerp(-300f, -1400f, open);
+            reverb.dryLevel = UMath.Lerp(-150f, 0f, open);         // mB (-500 deep inside drowned the thunder)
+            reverb.room = UMath.Lerp(-300f, -1400f, open);
             reverb.roomHF = -1200f;
             reverb.roomLF = 0f;
-            reverb.decayTime = Mathf.Lerp(1.9f, 1.0f, open);       // s
+            reverb.decayTime = UMath.Lerp(1.9f, 1.0f, open);       // s
             reverb.decayHFRatio = 0.45f;
-            reverb.reflectionsLevel = Mathf.Lerp(-200f, -1200f, open);
+            reverb.reflectionsLevel = UMath.Lerp(-200f, -1200f, open);
             reverb.reflectionsDelay = 0.012f;
-            reverb.reverbLevel = Mathf.Lerp(400f, -600f, open);
+            reverb.reverbLevel = UMath.Lerp(400f, -600f, open);
             reverb.reverbDelay = 0.03f;
             reverb.diffusion = 100f;
             reverb.density = 100f;
@@ -551,19 +557,19 @@ namespace Forecaster
         private readonly List<Pair> _rumbles = new List<Pair>();
 
         // Equal-power crossfade, so the doorway doesn't dip.
-        private static float OutdoorGain(float mix) => Mathf.Cos(mix * Mathf.PI / 2f);
-        private static float IndoorGain(float mix) => Mathf.Sin(mix * Mathf.PI / 2f);
+        private static float OutdoorGain(float mix) => UMath.Cos(mix * Mathf.PI / 2f);
+        private static float IndoorGain(float mix) => UMath.Sin(mix * Mathf.PI / 2f);
 
         // Indoors, thunder comes in through the windows (often broken) and doorways: nearly all of it beside
         // one, a muffled rumble through the walls deep inside (Joel, 2026-10-29: hear it more inside,
         // especially with windows). The first version was a 450 Hz rumble at under half volume everywhere.
         // Deep inside it was half volume, and with the reverb's dry cut and a 300 Hz filter a far strike came to
         // about 2%: silent far from a window (Joel, 2026-10-30). Thunder carries into buildings.
-        private static float IndoorShare(float open) => Mathf.Lerp(0.85f, 1f, open);
+        private static float IndoorShare(float open) => UMath.Lerp(0.85f, 1f, open);
         // The walls take the top off on top of the air's, so a close crack still comes through brighter than a
         // far rumble: deep inside about 2.1 kHz overhead and 500 Hz at 6 km, at a window what the air leaves.
         // 0.2.2's indoor copy was cut to 500 Hz whatever the distance, so inside only the volume changed.
-        private static float IndoorCutoff(float cutoff, float open) => Mathf.Lerp(420f + 0.1f * cutoff, cutoff, open * open);
+        private static float IndoorCutoff(float cutoff, float open) => UMath.Lerp(420f + 0.1f * cutoff, cutoff, open * open);
 
         /// <summary>
         /// The copies follow the player as they play: through doorways (a 0.4 s crossfade) and, inside,
@@ -578,14 +584,14 @@ namespace Forecaster
             {
                 var c = _rumbles[i];
                 if (c.Outdoor == null || c.Indoor == null || (!c.Outdoor.isPlaying && !c.Indoor.isPlaying)) { _rumbles.RemoveAt(i); continue; }
-                c.Mix = Mathf.MoveTowards(c.Mix, inside ? 1f : 0f, dt / 0.4f);
+                c.Mix = UMath.MoveTowards(c.Mix, inside ? 1f : 0f, dt / 0.4f);
                 // Openness eases too, so a step past a window doesn't jump.
-                var o = c.Open = Mathf.MoveTowards(c.Open, open, dt * 2f);
+                var o = c.Open = UMath.MoveTowards(c.Open, open, dt * 2f);
                 c.Outdoor.volume = c.Volume * OutdoorGain(c.Mix);
                 c.Indoor.volume = c.Volume * IndoorShare(o) * IndoorGain(c.Mix);
                 c.Indoor.GetComponent<AudioLowPassFilter>().cutoffFrequency = IndoorCutoff(c.Cutoff, o);
                 // The reverb only on real changes: setting it every frame can click.
-                if (Mathf.Abs(o - c.ReverbOpen) > 0.05f || (o != c.ReverbOpen && o == open))
+                if (UMath.Abs(o - c.ReverbOpen) > 0.05f || (o != c.ReverbOpen && o == open))
                 {
                     c.ReverbOpen = o;
                     Reverb(c.Indoor.GetComponent<AudioReverbFilter>(), o);
@@ -597,7 +603,6 @@ namespace Forecaster
         private static bool _blenderLooked;
         // Looked up on first use, inside the try below: a renamed field then falls back instead of failing the
         // type's static set-up (which would stop the whole plugin at start-up).
-        private static AccessTools.FieldRef<AmbientSoundBlender, float> _outdoorFilter;
 
         /// <summary>
         /// How open to the outside the player's spot is, 0-1: 1 outdoors and right at a window or doorway,
@@ -622,8 +627,8 @@ namespace Forecaster
             {
                 try
                 {
-                    if (_outdoorFilter == null) _outdoorFilter = AccessTools.FieldRefAccess<AmbientSoundBlender, float>("_currentOutdoorFilterValue");
-                    return Mathf.Clamp01(_outdoorFilter(_blender));
+                    // IL2CPP: the field is an interop property.
+                    return UMath.Clamp01(_blender._currentOutdoorFilterValue);
                 }
                 catch
                 {
@@ -632,7 +637,7 @@ namespace Forecaster
             }
 
             var outdoor = room.RoomAmbientData != null ? room.RoomAmbientData.OutdoorAmbientVolume : 0.3f;
-            return Mathf.Clamp01(outdoor);
+            return UMath.Clamp01(outdoor);
         }
 
         private AudioSource FreeSource()
@@ -664,7 +669,7 @@ namespace Forecaster
                 source.ignoreListenerPause = _template.ignoreListenerPause;
                 source.ignoreListenerVolume = _template.ignoreListenerVolume;
                 source.dopplerLevel = 0f;
-                source.priority = Mathf.Max(0, _template.priority - 8);
+                source.priority = UMath.Max(0, _template.priority - 8);
             }
 
             // In this order: muffled by the walls first, then ringing in the room.
@@ -699,7 +704,7 @@ namespace Forecaster
             if (_indoorGroup == null) _indoorGroup = _group;
             if (ForecasterPlugin.VerboseLog.Value)
             {
-                ForecasterPlugin.Log.LogInfo("Thunder plays through mixer group '" + (_group != null ? _group.name : "none") + "', indoors '" + (_indoorGroup != null ? _indoorGroup.name : "none") + "'.");
+                ForecasterPlugin.Logger.LogInfo("Thunder plays through mixer group '" + (_group != null ? _group.name : "none") + "', indoors '" + (_indoorGroup != null ? _indoorGroup.name : "none") + "'.");
             }
             return _group;
         }

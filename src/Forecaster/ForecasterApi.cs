@@ -37,7 +37,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogWarning("RaidWeather for another mod failed: " + ex.Message);
+                ForecasterPlugin.Logger.LogWarning("RaidWeather for another mod failed: " + ex.Message);
                 return null;
             }
         }

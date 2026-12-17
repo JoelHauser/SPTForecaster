@@ -1,7 +1,8 @@
+using BepInEx.Unity.IL2CPP;
 using System;
 using System.Reflection;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace Forecaster
@@ -46,7 +47,7 @@ namespace Forecaster
         {
             if (_tried) return;
             _tried = true;
-            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(Guid, out var info) || info.Instance == null) return;
+            if (!BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue(Guid, out var info) || info.Instance == null) return;
             _assembly = info.Instance.GetType().Assembly;
 
             var missing = "";
@@ -56,7 +57,7 @@ namespace Forecaster
             if (!Enable(new RainBoostPatch(), RainBoostPatch.Target())) missing += " rain boost";
             if (!Enable(new RecordedRainPatch(), RecordedRainPatch.Target())) missing += " rain recording";
             if (!Enable(new DuckingPatch(), DuckingPatch.Target())) missing += " sound ducking";
-            ForecasterPlugin.Log.LogInfo(missing.Length == 0
+            ForecasterPlugin.Logger.LogInfo(missing.Length == 0
                 ? "Return Of Thunderstorms found: its storms follow the forecast, and the thunder is the forecast's."
                 : "Return Of Thunderstorms found, but not its" + missing + "; those parts run on their own.");
         }
@@ -88,9 +89,9 @@ namespace Forecaster
                 var plugin = Type("Plugin");
                 if (_instance == null && plugin != null)
                 {
-                    _instance = AccessTools.Field(plugin, "instance");
-                    _lighting = AccessTools.Field(plugin, "lighting");
-                    _flickerSetting = AccessTools.Field(plugin, "lightFlicker");
+                    _instance = Il2CppFields.Field(plugin, "instance");
+                    _lighting = Il2CppFields.Field(plugin, "lighting");
+                    _flickerSetting = Il2CppFields.Field(plugin, "lightFlicker");
                     _strike = _lighting != null ? AccessTools.Method(_lighting.FieldType, "Strike") : null;
                 }
 
@@ -101,7 +102,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogWarning("Return Of Thunderstorms' lamp flicker failed, not asking again: " + ex.Message);
+                ForecasterPlugin.Logger.LogWarning("Return Of Thunderstorms' lamp flicker failed, not asking again: " + ex.Message);
                 _assembly = null;
             }
         }

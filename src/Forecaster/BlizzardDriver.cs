@@ -19,6 +19,8 @@ namespace Forecaster
     /// </summary>
     internal sealed class BlizzardDriver : MonoBehaviour
     {
+        public BlizzardDriver(System.IntPtr pointer) : base(pointer) { }
+
         private const float RampRealSeconds = 40f;
 
         /// <summary>Blizzard spans on the raid clock (ticks), merged where they touch.</summary>
@@ -46,50 +48,29 @@ namespace Forecaster
                 }
             }
 
-            var weather = WeatherController.Instance;
+            var weather = WeatherHost.Component;
             if (weather == null) return;
             var driver = weather.GetComponent<BlizzardDriver>();
             if (driver == null) driver = weather.gameObject.AddComponent<BlizzardDriver>();
             driver._factor = 0f;
             if (ForecasterPlugin.VerboseLog.Value && Spans.Count > 0)
             {
-                ForecasterPlugin.Log.LogInfo($"Blizzard: {Spans.Count} spell(s) in this raid's weather.");
+                ForecasterPlugin.Logger.LogInfo($"Blizzard: {Spans.Count} spell(s) in this raid's weather.");
             }
         }
 
+        private static bool _saidUnsupported;
+
+        /// <summary>
+        /// SPT 5 (EFT 1.3.5): the snow no longer has a storm switch (SnowFlakes.StormFactor and the wet
+        /// renderer's StormEnabled are gone), so a blizzard in the forecast arrives as the game's heavy
+        /// snow. The forecast still shows it; this only says once that the extra storm is not drawn.
+        /// </summary>
         private void Update()
         {
-            try
-            {
-                if (Schedule.Season != 2 || (Spans.Count == 0 && !_touched)) return;
-                var world = Singleton<GameWorld>.Instance;
-                var rain = WeatherController.Instance != null ? WeatherController.Instance.RainController : null;
-                if (world == null || world.GameDateTime == null || rain == null || rain._snowFlakes == null) return;
-
-                // Half the ramp before a boundary to half after, in raid-clock ticks (the clock runs Acceleration times real time).
-                var now = world.GameDateTime.Calculate().Ticks;
-                var half = (long)(RampRealSeconds / 2 * Schedule.Acceleration * TimeSpan.TicksPerSecond);
-                var target = 0f;
-                // While the game's weather debug override is on (TimeWeatherChanger's panel), the weather is
-                // the player's, not the forecast's: no blizzard of ours on top of it.
-                var overridden = WeatherController.Instance.WeatherDebug != null && WeatherController.Instance.WeatherDebug.Enabled;
-                foreach (var span in Spans)
-                {
-                    if (overridden) break;
-                    if (now >= span[0] - half && now < span[1] - half) { target = 1f; break; }
-                }
-
-                _factor = Mathf.MoveTowards(_factor, target, Time.deltaTime / RampRealSeconds);
-                rain._snowFlakes.StormFactor = _factor;
-                if (rain._snowWetRenderer != null) rain._snowWetRenderer.StormEnabled = _factor > 0.5f;
-                _touched = _factor > 0f;
-            }
-            catch (Exception ex)
-            {
-                ForecasterPlugin.Log.LogError("Blizzard update failed, leaving the snow as it is: " + ex.Message);
-                Spans.Clear();
-                _touched = false;
-            }
+            if (Spans.Count == 0 || _saidUnsupported) return;
+            _saidUnsupported = true;
+            ForecasterPlugin.Logger.LogInfo("Blizzard: this client (EFT 1.3.5) has no snow storm switch; blizzard spells fall as heavy snow.");
         }
     }
 }

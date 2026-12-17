@@ -6,6 +6,22 @@ both. Each map has its own weather, read from one storm field. Two halves: a Bep
 https://github.com/JoelHauser/SPTForecaster (public; the repo kept the old name). README.md is the
 player-facing summary; the design detail is here. Called SPTForecaster up to 0.2.2; renamed in 1.0.0.
 
+## SPT 5.0 port (branch spt-5.0, worktree H:\SPTMods\_spt5\SPTForecaster)
+
+State 2026-12-16: 2.0.0, installed in H:\SPT5.X, loads without errors on BepInEx be.86 / Il2CppInterop 1.6.25 / SPTushonka 40f94a9 (EFT
+1.3.5, IL2CPP). Committed locally, not pushed; no 5.0 release yet (Joel isn't ready). The zip in dist/ or releases/ predates this: rebuild it
+before any release. Fixes asked for on 5.0 stay on this branch: don't edit the 4.1 source for them without asking Joel.
+
+- **Every patch goes through SPT's `ModulePatch`** (`Patches.cs`): SPT will disable 5.0 client mods that patch with `[HarmonyPatch]`, `PatchAll` or
+  `harmony.Patch` (analyzer SPT0014; not enforced as of 2026-12-16). The client already did before this.
+  All share the mod's Harmony id, so `UnpatchSelf` on it still takes them off. Where notes below say "Harmony hooks", on 5.0 read this.
+- Build: `dotnet build <client csproj> -c Release -p:SPTPath=H:/SPT5.X -p:DeployToSPT=false`. Then SPT's analyzer
+  (`SPTushonka.Analyzers.IL2CPP`) and SPTStudy's `tools/jitcheck`. IL2CPP traps and the ModulePatch recipe: H:\SPTMods\SPTStudy (trap 43, docs/12).
+- Server half: `WeightedSeasonRandomizerCompat` patches through the server's `SPTarkov.Reflection` `AbstractPatch` (2026-12-16, same Harmony id);
+  the server csproj references SPTarkov.Reflection for it. The ModulePatch rule itself covers client mods only.
+- `OnLocationSelected` is inlined into `ShowInternal` on 1.3.5, so its patch misses that call (the Show postfix covers it).
+
+
 ## Status
 
 1.2.0 released on GitHub 2026-11-21 (tag v1.2.0, Latest): Winter Outbreak compat (storm rolled early, shown in the box and on the radar; seen working in game), Tushonka Mapping SDK compat, SVM raid times listed. 1.1.0 released 2026-10-31: Weighted Season Randomizer compat, time bar without the game's weather caption/icon and with centred slots, Raids Are Infinite declared incompatible. 1.0.0 released 2026-10-30. PR #1 merged into `main` the same day; work on

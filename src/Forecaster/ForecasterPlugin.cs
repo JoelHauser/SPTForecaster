@@ -1,16 +1,24 @@
 using BepInEx;
+using SPTushonka.Reflection.Il2Cpp;
+using BepInEx.Unity.IL2CPP;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 
 namespace Forecaster
 {
     [BepInPlugin("com.mybutthasarash.forecaster", "Forecaster", PluginVersion)]
-    public class ForecasterPlugin : BaseUnityPlugin
+    public class ForecasterPlugin : BasePlugin
     {
-        /// <summary>Must match the csproj Version and the server mod's.</summary>
-        public const string PluginVersion = "1.2.0";
+        /// <summary>Set when the plugin could not start: its runner then does nothing.</summary>
+        internal static bool Disabled;
 
-        internal static ManualLogSource Log;
+        /// <summary>The loaded plugin, for its runner to call into.</summary>
+        internal static ForecasterPlugin Instance;
+
+        /// <summary>Must match the csproj Version and the server mod's.</summary>
+        public const string PluginVersion = "2.0.0";
+
+        internal static ManualLogSource Logger;
 
         internal static ConfigEntry<bool> ShowForecast;
         internal static ConfigEntry<bool> ApplyWeather;
@@ -31,10 +39,15 @@ namespace Forecaster
         internal static ConfigEntry<KeyboardShortcut> StrikeKey;
         internal static ConfigEntry<bool> StrikeNow, FlashNow, ThunderNow;
 
-        private void Awake()
+        public override void Load()
         {
-            Log = Logger;
+            Logger = Log;
 
+
+            // IL2CPP: BasePlugin is not a MonoBehaviour, so Unity callbacks run on an injected component.
+            Il2CppInjection.RegisterAll(typeof(ForecasterPlugin).Assembly, Log);
+            Instance = this;
+            var runner = AddComponent<ForecasterPluginRunner>();
             ShowForecast = Config.Bind("Forecast", "Show forecast", true,
                 "Show the selected time slot's weather forecast above the time bar on the location screen.");
             ApplyWeather = Config.Bind("Forecast", "Raid weather follows the forecast", true,
@@ -99,26 +112,26 @@ namespace Forecaster
             // Each on its own, so one that can't find its target doesn't stop the rest.
             Enable(new LocationScreenShowPatch());
             Enable(new ConditionsPanelSetPatch());
+            Enable(new ConditionsPanelSetFullPatch());
             Enable(new ConditionsPanelUpdatePatch());
-            Enable(new NextButtonPatch());
-            Enable(new ReadyButtonPatch());
             Enable(new SlotChangedPatch());
             Enable(new LocationSelectedPatch());
             Enable(new SetWeatherNodesPatch());
-            Thunder.LoadClips(this, System.IO.Path.GetDirectoryName(Info.Location));
+            Enable(new SetWeatherNodesRsPatch());
+            Thunder.LoadClips(runner, System.IO.Path.GetDirectoryName(typeof(ForecasterPlugin).Assembly.Location));
 
-            Log.LogInfo($"Forecaster {PluginVersion} loaded.");
+            Logger.LogInfo($"Forecaster {PluginVersion} loaded.");
         }
 
         /// <summary>The plugin's GUID before it was renamed Forecaster (0.2.2 and earlier).</summary>
         private const string OldGuid = "com.mybutthasarash.sptforecaster";
 
         /// <summary>Every plugin has loaded by now: an old SPTForecaster left in the install would run alongside this one.</summary>
-        private void Start()
+        internal void PluginStart()
         {
-            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldGuid))
+            if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey(OldGuid))
             {
-                Log.LogWarning("The old SPTForecaster plugin is still installed and runs alongside Forecaster. "
+                Logger.LogWarning("The old SPTForecaster plugin is still installed and runs alongside Forecaster. "
                                + "Remove BepInEx/plugins/SPTForecaster.dll and the BepInEx/plugins/SPTForecaster folder.");
             }
 
@@ -177,7 +190,7 @@ namespace Forecaster
             Far8Km,
         }
 
-        internal static void Enable(SPT.Reflection.Patching.ModulePatch patch)
+        internal static void Enable(SPTushonka.Reflection.Patching.ModulePatch patch)
         {
             try
             {
@@ -185,8 +198,20 @@ namespace Forecaster
             }
             catch (System.Exception ex)
             {
-                Log.LogError($"Could not enable {patch.GetType().Name}: {ex.Message}");
+                Logger.LogError($"Could not enable {patch.GetType().Name}: {ex.Message}");
             }
+        }
+    }
+
+    /// <summary>Runs the plugin's Unity callbacks (BasePlugin itself is not a MonoBehaviour on IL2CPP).</summary>
+    public class ForecasterPluginRunner : UnityEngine.MonoBehaviour
+    {
+        public ForecasterPluginRunner(System.IntPtr pointer) : base(pointer) { }
+
+        private void Start()
+        {
+            if (ForecasterPlugin.Disabled || ForecasterPlugin.Instance == null) return;
+            ForecasterPlugin.Instance.PluginStart();
         }
     }
 }

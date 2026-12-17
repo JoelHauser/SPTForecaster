@@ -1,8 +1,9 @@
+using BepInEx.Unity.IL2CPP;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace Forecaster
 {
@@ -37,7 +38,7 @@ namespace Forecaster
         private static readonly string[] AuroraSections = { "7. Aurora", "Aurora" };
 
         private static bool _tried;
-        private static BepInEx.BaseUnityPlugin _plugin;
+        private static BepInEx.Unity.IL2CPP.BasePlugin _plugin;
         private static MethodInfo _peek;
         private static bool _rollPatched;
 
@@ -52,11 +53,11 @@ namespace Forecaster
             {
                 if (_tried) return _plugin != null;
                 _tried = true;
-                if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(Guid, out var info) || info.Instance == null) return false;
-                _plugin = info.Instance;
+                if (!BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.TryGetValue(Guid, out var info) || info.Instance == null) return false;
+                _plugin = info.Instance as BepInEx.Unity.IL2CPP.BasePlugin;
                 _peek = AccessTools.Method(_plugin.GetType(), "PeekStorm", new[] { typeof(string) });
                 if (_peek != null && (!_peek.IsStatic || _peek.ReturnType != typeof(string))) _peek = null;
-                ForecasterPlugin.Log.LogInfo(_peek != null
+                ForecasterPlugin.Logger.LogInfo(_peek != null
                     ? "Winter Outbreak found: its winter storms take over the weather, and the forecast shows them."
                     : "Winter Outbreak found: its winter storms take over the weather.");
                 return true;
@@ -67,21 +68,21 @@ namespace Forecaster
         public static void TryEnable()
         {
             if (_rollPatched || !Loaded || _peek != null) return;
-            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.fika.core"))
+            if (BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey("com.fika.core"))
             {
-                ForecasterPlugin.Log.LogInfo("Winter Outbreak with Fika: the forecast gives its storm odds (the Fika host rolls the storm).");
+                ForecasterPlugin.Logger.LogInfo("Winter Outbreak with Fika: the forecast gives its storm odds (the Fika host rolls the storm).");
                 return;
             }
 
             if (RollPatch.Target() == null)
             {
-                ForecasterPlugin.Log.LogInfo("Winter Outbreak's storm roll not found: the forecast gives its storm odds.");
+                ForecasterPlugin.Logger.LogInfo("Winter Outbreak's storm roll not found: the forecast gives its storm odds.");
                 return;
             }
 
             ForecasterPlugin.Enable(new RollPatch());
             _rollPatched = true;
-            ForecasterPlugin.Log.LogInfo("Winter Outbreak: the forecast rolls its storms early, with its odds, and shows them.");
+            ForecasterPlugin.Logger.LogInfo("Winter Outbreak: the forecast rolls its storms early, with its odds, and shows them.");
         }
 
         /// <summary>Winter Outbreak decides this map's weather: a Winter raid on a map it doesn't leave out.</summary>
@@ -136,7 +137,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogWarning("Could not read Winter Outbreak's storm, not asking again: " + ex.Message);
+                ForecasterPlugin.Logger.LogWarning("Could not read Winter Outbreak's storm, not asking again: " + ex.Message);
                 _peek = null;
                 _plugin = null;
                 _rollPatched = false;
@@ -169,7 +170,7 @@ namespace Forecaster
         private static T Setting<T>(string field, string key, T fallback, string[] sections = null)
         {
             if (_plugin == null) return fallback;
-            if (AccessTools.Field(_plugin.GetType(), field)?.GetValue(_plugin) is BepInEx.Configuration.ConfigEntry<T> own) return own.Value;
+            if (Il2CppFields.Field(_plugin.GetType(), field)?.GetValue(_plugin) is BepInEx.Configuration.ConfigEntry<T> own) return own.Value;
             foreach (var section in sections ?? StormSections)
                 if (_plugin.Config.TryGetEntry<T>(section, key, out var entry)) return entry.Value;
             return fallback;
@@ -229,7 +230,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogWarning("Could not read Winter Outbreak's storms for the radar, not asking again: " + ex.Message);
+                ForecasterPlugin.Logger.LogWarning("Could not read Winter Outbreak's storms for the radar, not asking again: " + ex.Message);
                 _peek = null;
                 _plugin = null;
                 _rollPatched = false;
@@ -253,7 +254,7 @@ namespace Forecaster
             var total = snowstorm + Setting("_blizzardWeight", "Blizzard Weight", 50);
             var storm = total <= 0 || Dice.Next(100) >= chance ? "Normal" : Dice.Next(total) < snowstorm ? "Snowstorm" : "Blizzard";
             Rolls[key] = (storm, settings);
-            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Log.LogInfo($"Winter Outbreak storm rolled for {key}: {storm}.");
+            if (ForecasterPlugin.VerboseLog.Value) ForecasterPlugin.Logger.LogInfo($"Winter Outbreak storm rolled for {key}: {storm}.");
             return storm;
         }
 
@@ -280,17 +281,17 @@ namespace Forecaster
                     object preset = null;
                     if (kept.Storm != "Normal")
                     {
-                        preset = AccessTools.Field(__instance.GetType(), kept.Storm)?.GetValue(null);
+                        preset = Il2CppFields.Field(__instance.GetType(), kept.Storm)?.GetValue(null);
                         if (preset == null) return true; // its preset isn't where 1.0.x keeps it: its own roll
                     }
 
-                    ForecasterPlugin.Log.LogInfo($"Winter Outbreak storm for {location}: {kept.Storm}, as the forecast showed.");
+                    ForecasterPlugin.Logger.LogInfo($"Winter Outbreak storm for {location}: {kept.Storm}, as the forecast showed.");
                     __result = preset;
                     return false;
                 }
                 catch (Exception ex)
                 {
-                    ForecasterPlugin.Log.LogWarning("Could not hand Winter Outbreak the forecast's storm, it rolls its own: " + ex.Message);
+                    ForecasterPlugin.Logger.LogWarning("Could not hand Winter Outbreak the forecast's storm, it rolls its own: " + ex.Message);
                     return true;
                 }
                 finally

@@ -1,3 +1,4 @@
+using SPTushonka.Reflection.Il2Cpp;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -24,6 +25,8 @@ namespace Forecaster
     /// </summary>
     internal sealed class RadarLayer : MonoBehaviour
     {
+        public RadarLayer(System.IntPtr pointer) : base(pointer) { }
+
         private const float RedrawSeconds = 5f;
         // A short wait, so clicking through maps doesn't restart playback on every map passed (0.5 s plus the
         // full opening hold read as a slow start, 2026-10-29); the first play skips most of its opening hold.
@@ -191,7 +194,7 @@ namespace Forecaster
 
             if (!_playing && _restFrom >= 0f)
             {
-                _alpha = Mathf.Clamp01((now - _restFrom) / FadeSeconds);
+                _alpha = UMath.Clamp01((now - _restFrom) / FadeSeconds);
                 if (now - _restFrom >= FadeSeconds) _restFrom = -1f;
             }
 
@@ -219,10 +222,10 @@ namespace Forecaster
                     return;
                 }
 
-                var go = new GameObject("ForecasterRadar", typeof(RectTransform));
+                var go = Il2CppCompat.NewRect("ForecasterRadar");
                 go.transform.SetParent(parent, false);
-                var rt = (RectTransform)go.transform;
-                var src = (RectTransform)buttons;
+                var rt = go.transform.Cast<RectTransform>();
+                var src = buttons.Cast<RectTransform>();
                 rt.anchorMin = src.anchorMin;
                 rt.anchorMax = src.anchorMax;
                 rt.pivot = src.pivot;
@@ -252,12 +255,12 @@ namespace Forecaster
 
                 if (ForecasterPlugin.VerboseLog.Value)
                 {
-                    ForecasterPlugin.Log.LogInfo($"Radar attached under '{parent.name}' at sibling {index}, size {src.rect.width:0}x{src.rect.height:0}.");
+                    ForecasterPlugin.Logger.LogInfo($"Radar attached under '{parent.name}' at sibling {index}, size {UMath.Width(src.rect):0}x{UMath.Height(src.rect):0}.");
                 }
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not attach the radar: " + ex);
+                ForecasterPlugin.Logger.LogError("Could not attach the radar: " + ex);
             }
         }
 
@@ -287,7 +290,7 @@ namespace Forecaster
                 var now = Time.unscaledTime;
                 Advance(now);
                 CheckStorms(now);
-                _image.color = new Color(1f, 1f, 1f, _alpha);
+                _image.color = new Color { r = 1f, g = 1f, b = 1f, a = _alpha };
                 Collect();
 
                 if (!ForecasterPlugin.ShowRadar.Value)
@@ -301,7 +304,7 @@ namespace Forecaster
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Radar update failed: " + ex);
+                ForecasterPlugin.Logger.LogError("Radar update failed: " + ex);
                 _nextRedraw = Time.unscaledTime + 30f;
                 Queue(false);
             }
@@ -315,7 +318,7 @@ namespace Forecaster
             _pending = null;
             if (task.Status != TaskStatus.RanToCompletion)
             {
-                ForecasterPlugin.Log.LogError("Radar render failed: " + task.Exception?.GetBaseException());
+                ForecasterPlugin.Logger.LogError("Radar render failed: " + task.Exception?.GetBaseException());
                 _lastTime = double.NaN;
                 return;
             }
@@ -348,7 +351,7 @@ namespace Forecaster
         /// </summary>
         private void PlayFramesNow()
         {
-            var due = _playing ? Math.Min(_play, Plays - 1) * PerPlay + Mathf.RoundToInt(_scrub * PlayFrames) : 0;
+            var due = _playing ? Math.Min(_play, Plays - 1) * PerPlay + UMath.RoundToInt(_scrub * PlayFrames) : 0;
 
             Frame show = null;
             while (_ready.Count > 0 && _ready.Peek().Index <= due)
@@ -399,6 +402,9 @@ namespace Forecaster
             var storms = _storms;
             _pending = Task.Run(() =>
             {
+                // IL2CPP: Unity calls (Mathf, Color32, Vector3...) from a thread the runtime doesn't know abort the
+                // whole game (0x80000003 in GameAssembly). Attach for the length of the work.
+                using var il2cppThread = SPTushonka.Reflection.Il2Cpp.MainThread.AttachToIl2Cpp();
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 RadarRenderer.Render(frame.Time, opacity, winter, storms, frame.Pixels);
                 frame.RenderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -415,7 +421,7 @@ namespace Forecaster
         {
             if (ForecasterPlugin.VerboseLog.Value && _frames > 0)
             {
-                ForecasterPlugin.Log.LogInfo($"Radar playback: {_frames} frames shown ({_late} late), render {_renderMs / _frames:0.0} ms avg / {_worstRenderMs:0.0} ms worst (worker), " +
+                ForecasterPlugin.Logger.LogInfo($"Radar playback: {_frames} frames shown ({_late} late), render {_renderMs / _frames:0.0} ms avg / {_worstRenderMs:0.0} ms worst (worker), " +
                                              $"upload {_uploadMs / _frames:0.00} ms avg / {_worstUploadMs:0.00} ms worst (main thread).");
             }
 
@@ -427,11 +433,11 @@ namespace Forecaster
         {
             if (_texture == null)
             {
-                _texture = new Texture2D(RadarRenderer.Width, RadarRenderer.Height, TextureFormat.RGBA32, false)
+                _texture = (new Texture2D(RadarRenderer.Width, RadarRenderer.Height, TextureFormat.RGBA32, false)
                 {
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp,
-                };
+                }).KeepLoaded();
                 _image.texture = _texture;
             }
 

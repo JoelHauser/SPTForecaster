@@ -37,9 +37,8 @@ public class WeightedSeasonRandomizerCompat(WeatherSeed weather, ISptLogger<Weig
 
             _pushNewSeason = (Action)Delegate.CreateDelegate(typeof(Action), push);
             _logger = logger;
-            var harmony = new Harmony("com.mybutthasarash.forecaster.weightedseasonrandomizer");
-            harmony.Patch(rollPatch, prefix: new HarmonyMethod(typeof(WeightedSeasonRandomizerCompat), nameof(SkipLoadRoll)));
-            harmony.Patch(raidEnd, postfix: new HarmonyMethod(typeof(WeightedSeasonRandomizerCompat), nameof(RollAfterRaid)));
+            new SkipLoadRollPatch(rollPatch).Enable();
+            new RollAfterRaidPatch(raidEnd).Enable();
             logger.Info($"[Forecaster] Weighted Season Randomizer found: it now rolls the season after each raid, so the forecast shows the next raid's season (now {(weather.Season is >= 0 and < 7 ? Startup.Seasons[weather.Season] : "unknown season")}).");
         }
         catch (Exception ex)
@@ -48,6 +47,25 @@ public class WeightedSeasonRandomizerCompat(WeatherSeed weather, ISptLogger<Weig
         }
 
         return Task.CompletedTask;
+    }
+
+    private const string CompatHarmonyId = "com.mybutthasarash.forecaster.weightedseasonrandomizer";
+
+    /// <summary>SPT 5: patches go through SPT's AbstractPatch (one per target), under the same Harmony id as before.</summary>
+    private sealed class SkipLoadRollPatch(MethodBase target) : SPTarkov.Reflection.Patching.AbstractPatch(CompatHarmonyId)
+    {
+        protected override MethodBase? GetTargetMethod() => target;
+
+        [SPTarkov.Reflection.Patching.PatchPrefix]
+        private static bool Prefix(ref bool __result) => SkipLoadRoll(ref __result);
+    }
+
+    private sealed class RollAfterRaidPatch(MethodBase target) : SPTarkov.Reflection.Patching.AbstractPatch(CompatHarmonyId)
+    {
+        protected override MethodBase? GetTargetMethod() => target;
+
+        [SPTarkov.Reflection.Patching.PatchPostfix]
+        private static void Postfix() => RollAfterRaid();
     }
 
     /// <summary>Skips its roll; true lets GetLocalWeather itself run.</summary>

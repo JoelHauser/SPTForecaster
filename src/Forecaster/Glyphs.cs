@@ -1,3 +1,4 @@
+using SPTushonka.Reflection.Il2Cpp;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -30,20 +31,20 @@ namespace Forecaster
                         var bytes = new byte[stream.Length];
                         var read = 0;
                         while (read < bytes.Length) read += stream.Read(bytes, read, bytes.Length - read);
-                        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-                        texture.LoadImage(bytes, true);
-                        sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f);
+                        var texture = (new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp }).KeepLoaded();
+                        ImageConversion.LoadImage(texture, (Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<byte>)bytes, true);
+                        sprite = (Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2 { x = 0.5f, y = 0.5f }, 100f)).KeepLoaded();
                         sprite.name = "Forecaster." + name;
                     }
                     else
                     {
-                        ForecasterPlugin.Log.LogWarning("No glyph called " + name + ".");
+                        ForecasterPlugin.Logger.LogWarning("No glyph called " + name + ".");
                     }
                 }
             }
             catch (Exception ex)
             {
-                ForecasterPlugin.Log.LogError("Could not load the " + name + " glyph: " + ex.Message);
+                ForecasterPlugin.Logger.LogError("Could not load the " + name + " glyph: " + ex.Message);
             }
 
             Cache[name] = sprite;
